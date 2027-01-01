@@ -66,7 +66,7 @@ final class DictationController {
     private var session = UUID()
     private var recordingActive = false
     private var processing = false
-    private let insertText: @MainActor (String) -> Void
+    private let insertText: @MainActor (String) -> TextInserter.Outcome
     private let readContext: @Sendable () async -> String?
 
     /// Text before the cursor, read once per dictation as recording starts —
@@ -79,7 +79,9 @@ final class DictationController {
         engine: any TranscriptionEngine,
         formatter: any TextFormatter = LocalFormatter(),
         recorder: any AudioRecording = AudioRecorder(),
-        insertText: @escaping @MainActor (String) -> Void = TextInserter.insert,
+        insertText: @escaping @MainActor (String) -> TextInserter.Outcome = {
+            TextInserter.insert($0)
+        },
         readContext: @escaping @Sendable () async -> String? = { await FocusedTextContext.read() }
     ) {
         self.settings = settings
@@ -133,6 +135,8 @@ final class DictationController {
     }
 
     private static let modelLoadFailedMessage = "Couldn't load the speech model."
+    private static let copiedOnlyMessage =
+        "Copied. Press ⌘V to paste. Free Flow needs Accessibility access to type for you."
 
     /// Downloads (first run) and loads the speech models.
     ///
@@ -370,7 +374,7 @@ final class DictationController {
                 let pasted =
                     FocusedTextContext.needsLeadingSpace(before: preceding, inserting: finalText)
                     ? " " + finalText : finalText
-                self.insertText(pasted)
+                let outcome = self.insertText(pasted)
 
                 self.history.add(
                     DictationEntry(
@@ -380,15 +384,25 @@ final class DictationController {
                         appName: appName
                     ))
 
-                self.state = .finished(finalText)
                 self.logger.info(
                     "Transcribed \(transcript.text.count) chars in \(transcript.processingTime, format: .fixed(precision: 3))s"
                 )
 
-                self.feedbackTask = Task { [weak self] in
-                    try? await Task.sleep(for: .milliseconds(900))
-                    guard !Task.isCancelled, let self, self.session == token else { return }
-                    self.restoreIdleState()
+                switch outcome {
+                case .pasted:
+                    self.state = .finished(finalText)
+                    self.feedbackTask = Task { [weak self] in
+                        try? await Task.sleep(for: .milliseconds(900))
+                        guard !Task.isCancelled, let self, self.session == token else { return }
+                        self.restoreIdleState()
+                    }
+                case .copiedOnly:
+                    // Showing the checkmark here would say the text was typed
+                    // when nothing reached the app. It is in History and on
+                    // the clipboard, so say where it went and how to fix it,
+                    // for long enough to read.
+                    self.state = .failed(Self.copiedOnlyMessage)
+                    self.clearFailureSoon(after: .seconds(5))
                 }
 
             } catch is CancellationError {
@@ -430,11 +444,11 @@ final class DictationController {
         NSSound(named: cue.soundName)?.play()
     }
 
-    private func clearFailureSoon() {
+    private func clearFailureSoon(after delay: Duration = .seconds(2)) {
         feedbackTask?.cancel()
         let token = session
         feedbackTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self, self.session == token, case .failed = self.state else { return }
             self.restoreIdleState()
         }

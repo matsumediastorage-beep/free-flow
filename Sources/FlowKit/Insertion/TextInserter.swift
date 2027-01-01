@@ -8,7 +8,22 @@ import CoreGraphics
 /// `AXSelectedText` API silently fails in Electron and browser text fields, and
 /// typing the string out as synthetic keystrokes is slow and drops characters.
 @MainActor
-enum TextInserter {
+final class TextInserter {
+
+    /// What became of the text.
+    enum Outcome: Equatable, Sendable {
+        /// ⌘V was sent to the focused app.
+        case pasted
+        /// macOS won't let this app send keystrokes, so the text was left on
+        /// the clipboard for a manual ⌘V.
+        case copiedOnly
+    }
+
+    /// The inserter the app uses: the real clipboard and real keystrokes.
+    static let shared = TextInserter()
+
+    @discardableResult
+    static func insert(_ text: String) -> Outcome { shared.insert(text) }
 
     private typealias Snapshot = [[NSPasteboard.PasteboardType: Data]]
 
@@ -23,17 +38,46 @@ enum TextInserter {
     /// quarter second, and at 0.25s the restore won the race — they pasted
     /// the old clipboard instead of the dictation. Too long costs nothing
     /// worse than a manual ⌘V in that moment pasting the dictation again.
-    private static let restoreDelay: TimeInterval = 1.5
+    static let defaultRestoreDelay: TimeInterval = 1.5
+
+    private let pasteboard: NSPasteboard
+    private let restoreDelay: TimeInterval
+    private let canSendKeystrokes: @MainActor () -> Bool
+    private let sendPaste: @MainActor () -> Void
 
     /// The user's real clipboard while a restore is waiting, and the change
     /// count of the text we wrote over it.
-    private static var pendingRestore: (snapshot: Snapshot, changeCount: Int)?
-    private static var restoreGeneration = 0
+    private var pendingRestore: (snapshot: Snapshot, changeCount: Int)?
+    private var restoreGeneration = 0
 
-    static func insert(_ text: String) {
-        guard !text.isEmpty else { return }
+    init(
+        pasteboard: NSPasteboard = .general,
+        restoreDelay: TimeInterval = TextInserter.defaultRestoreDelay,
+        canSendKeystrokes: @escaping @MainActor () -> Bool = {
+            Permissions.isGranted(.accessibility)
+        },
+        sendPaste: @escaping @MainActor () -> Void = TextInserter.postCommandV
+    ) {
+        self.pasteboard = pasteboard
+        self.restoreDelay = restoreDelay
+        self.canSendKeystrokes = canSendKeystrokes
+        self.sendPaste = sendPaste
+    }
 
-        let pasteboard = NSPasteboard.general
+    @discardableResult
+    func insert(_ text: String) -> Outcome {
+        guard !text.isEmpty else { return .pasted }
+
+        // Without Accessibility, macOS drops a synthetic ⌘V without a word.
+        // Going through the motions would leave nothing typed and then take
+        // the text back off the clipboard. Leave it there to paste by hand.
+        guard canSendKeystrokes() else {
+            restoreGeneration += 1
+            pendingRestore = nil
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            return .copiedOnly
+        }
 
         // A restore still waiting means the pasteboard holds our last
         // dictation, not the user's clipboard — keep the snapshot from then.
@@ -41,7 +85,7 @@ enum TextInserter {
         if let pending = pendingRestore, pending.changeCount == pasteboard.changeCount {
             saved = pending.snapshot
         } else {
-            saved = snapshot(of: pasteboard)
+            saved = Self.snapshot(of: pasteboard)
         }
 
         pasteboard.clearContents()
@@ -51,17 +95,19 @@ enum TextInserter {
         restoreGeneration += 1
         let generation = restoreGeneration
 
-        paste()
+        sendPaste()
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
+        let pasteboard = self.pasteboard
+        DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) { [self] in
             // A newer insert has taken over the restore.
             guard generation == restoreGeneration else { return }
             pendingRestore = nil
             // Something was copied while we waited; that's the clipboard the
             // user wants now, so leave it alone.
             guard pasteboard.changeCount == changeCount else { return }
-            restore(saved, to: pasteboard)
+            Self.restore(saved, to: pasteboard)
         }
+        return .pasted
     }
 
     // MARK: - Clipboard preservation
@@ -97,7 +143,7 @@ enum TextInserter {
 
     // MARK: - Synthetic ⌘V
 
-    private static func paste() {
+    private static func postCommandV() {
         guard let source = CGEventSource(stateID: .combinedSessionState) else { return }
 
         // Don't let our synthetic events inherit the physically-held modifiers.

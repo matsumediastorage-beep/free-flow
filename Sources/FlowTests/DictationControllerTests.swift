@@ -72,14 +72,22 @@ private func eventually(_ condition: () async -> Bool) async -> Bool {
 }
 
 @MainActor
-private func makeController(_ recorder: SlowRecorder, _ engine: TestEngine) -> DictationController {
+private func makeHistory() -> HistoryStore {
+    HistoryStore(fileURL: FileManager.default.temporaryDirectory
+        .appendingPathComponent("FlowTests-\(UUID()).json"))
+}
+
+@MainActor
+private func makeController(
+    _ recorder: SlowRecorder, _ engine: TestEngine,
+    history: HistoryStore? = nil,
+    insertText: @escaping @MainActor (String) -> TextInserter.Outcome = { _ in .pasted }
+) -> DictationController {
     let defaults = UserDefaults(suiteName: "FlowTests.\(UUID())")!
     let settings = Settings(defaults: defaults)
     settings.playSounds = false
-    let history = HistoryStore(fileURL: FileManager.default.temporaryDirectory
-        .appendingPathComponent("FlowTests-\(UUID()).json"))
-    return DictationController(settings: settings, history: history, engine: engine,
-        formatter: PassthroughFormatter(), recorder: recorder, insertText: { _ in })
+    return DictationController(settings: settings, history: history ?? makeHistory(), engine: engine,
+        formatter: PassthroughFormatter(), recorder: recorder, insertText: insertText)
 }
 
 @MainActor
@@ -233,6 +241,29 @@ func registerDictationTests(_ suite: TestSuite) async {
         suite.expect(await eventually { await engine.loadAttempts == 3 }, "gave up after one retry")
         await engine.finishLoading()
         suite.expect(await eventually { c.state == .finished("Test speech.") })
+        c.stop()
+    }
+
+    await suite.test("a dictation that could only be copied says so instead of showing success") {
+        let recorder = SlowRecorder(), engine = TestEngine()
+        await engine.setReady()
+        let history = makeHistory()
+        let c = makeController(recorder, engine, history: history, insertText: { _ in .copiedOnly })
+        c.handle(.armed); c.handle(.startedRecording)
+        suite.expect(await eventually { recorder.starts == 1 })
+        recorder.completeStart()
+        suite.expect(await eventually { c.state == .listening })
+        c.handle(.stoppedRecording)
+
+        suite.expect(await eventually { history.entries.count == 1 }, "the dictation was not kept")
+        if case .failed = c.state {} else {
+            suite.expect(false, "showed \(c.state) for text that never reached the app")
+        }
+        // Long enough to read: the ordinary two-second error would be gone.
+        try? await Task.sleep(for: .milliseconds(2600))
+        if case .failed = c.state {} else {
+            suite.expect(false, "the notice was already gone: \(c.state)")
+        }
         c.stop()
     }
 

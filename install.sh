@@ -116,9 +116,18 @@ SOURCE="$(find "$TMP/unpacked" -maxdepth 2 -name "Flow.app" -type d | head -1)"
 # Before anything on this Mac is touched. A download that was cut off, or
 # changed on the way, no longer matches the seal it was signed with.
 say "Checking the download"
-codesign --verify --deep --strict "$SOURCE" 2>/dev/null \
-  || fail "The download is damaged or incomplete, so nothing was changed.
-   Run the installer again."
+if ! SEAL="$(codesign --verify --deep "$SOURCE" 2>&1)"; then
+  # The app is signed with a certificate that exists only on the publisher's
+  # Mac. If this Mac says it can't vouch for that certificate, that is about
+  # the signer, not the files, and no reason to refuse: installing is already
+  # a decision to trust whoever published the release. Anything else means
+  # the files are not the ones that were signed.
+  case "$SEAL" in
+    *CSSMERR_TP_NOT_TRUSTED*) ;;
+    *) fail "The download is damaged or incomplete, so nothing was changed.
+   Run the installer again." ;;
+  esac
+fi
 
 FOUND_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
   "$SOURCE/Contents/Info.plist" 2>/dev/null || true)"

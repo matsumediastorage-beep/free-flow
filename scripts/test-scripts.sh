@@ -163,6 +163,25 @@ exec /bin/mv "$@"
 EOF
 chmod +x "$BROKEN_MV/mv"
 
+# A fourth whose `codesign` answers a check the way a Mac can when it has never
+# seen the publisher's certificate: it won't vouch for the signer. The app is
+# signed with a certificate that exists only on the publisher's Mac, so every
+# other Mac is in this position.
+UNKNOWN_CERT="$WORK/unknown-cert"
+mkdir -p "$UNKNOWN_CERT"
+cat > "$UNKNOWN_CERT/codesign" <<'EOF'
+#!/bin/bash
+for arg in "$@"; do
+  if [[ "$arg" == "--verify" ]]; then
+    for last in "$@"; do :; done
+    echo "$last: CSSMERR_TP_NOT_TRUSTED" >&2
+    exit 1
+  fi
+done
+exec /usr/bin/codesign "$@"
+EOF
+chmod +x "$UNKNOWN_CERT/codesign"
+
 # run_install <destination folder> <zip> [extra PATH entry]
 run_install() {
   local path="$BIN:$PATH"
@@ -201,6 +220,11 @@ check "a damaged download is refused"                  not is_eq "$STATUS" 0
 check "  and the old copy is still installed"          is_eq "$(marker_of "$DEST")" old
 check "  and the old copy still runs"                  "$DEST/Flow.app/Contents/MacOS/Flow"
 check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest unknown-cert with-old)"
+run_install "$DEST" "$WORK/good.zip" "$UNKNOWN_CERT"; STATUS=$?
+check "a Mac that can't vouch for the signing certificate still installs" is_eq "$STATUS" 0
+check "  and the new copy is in place"                 is_eq "$(marker_of "$DEST")" new
 
 DEST="$(fresh_dest other with-old)"
 run_install "$DEST" "$WORK/other.zip"; STATUS=$?

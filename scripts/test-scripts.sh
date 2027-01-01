@@ -28,8 +28,20 @@ grep -q 'APP="${FREE_FLOW_APP:-' "$ROOT/install.sh" || {
 }
 
 WORK="$(mktemp -d)"
+# Everything below deletes files and stops programs by this path, and puts the
+# stand-in tools inside it. With no folder those would act on "/" and on the
+# real tools, so there is nothing safe to do but stop.
+if [[ -z "$WORK" || ! -d "$WORK" || "$WORK" != /*/* ]]; then
+  echo "!! Couldn't make a temp folder to work in; not running." >&2
+  exit 2
+fi
 # Anything still running out of the temp folder is one of the fake apps below.
-trap 'pkill -f "$WORK/" 2>/dev/null; chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
+trap 'pkill -f "^$WORK/" 2>/dev/null; chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
+
+# The scratch repositories must not pick up this Mac's git setup (a signing
+# key, hooks), or be pointed at a real repository by the environment.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 PASSED=0
 FAILED=()
@@ -75,11 +87,13 @@ leftovers() { find "$1" -mindepth 1 -maxdepth 1 ! -name "Flow.app" | wc -l | tr 
 # start_app <folder>: runs that folder's Flow.app the way a launched app looks
 # to the installer (by its full path) and prints its process id.
 start_app() {
-  ( "$1/Flow.app/Contents/MacOS/Flow" 300 >/dev/null 2>&1 & )
+  "$1/Flow.app/Contents/MacOS/Flow" 300 >/dev/null 2>&1 &
+  local pid=$!
   sleep 0.3
-  pgrep -f "$1/Flow.app/Contents/MacOS/Flow" | head -1
+  echo "$pid"
 }
 is_running() { [[ -n "$1" ]] && kill -0 "$1" 2>/dev/null; }
+stop_app()   { [[ -z "$1" ]] || kill "$1" 2>/dev/null; }
 
 mkdir -p "$WORK/good" "$WORK/damaged" "$WORK/other" "$WORK/old" "$WORK/elsewhere"
 make_app "$WORK/good" com.matsumedia.flow new
@@ -149,15 +163,21 @@ chmod +x "$BROKEN_CP/cp"
 
 # A third whose `mv` fails the one move that puts the new copy in place, after
 # the old copy has been moved aside: the worst moment for anything to go wrong.
-# With MV_MODE=interrupt it also stops the installer there, as Ctrl-C would.
+# With MV_MODE=interrupt it also stops the installer there, as Ctrl-C would;
+# with interrupt-twice a second one arrives while the installer is cleaning up.
 BROKEN_MV="$WORK/broken-mv"
 mkdir -p "$BROKEN_MV"
 cat > "$BROKEN_MV/mv" <<'EOF'
 #!/bin/bash
 case "${1:-}" in
   *.Flow.installing.*)
-    [[ "${MV_MODE:-fail}" != "interrupt" ]] || kill -TERM "$PPID"
+    [[ "${MV_MODE:-fail}" == "fail" ]] || kill -TERM "$PPID"
     exit 1 ;;
+  *.Flow.previous.*)
+    # The move that puts the old copy back. An impatient second Ctrl-C lands
+    # in the middle of it.
+    [[ "${MV_MODE:-fail}" != "interrupt-twice" ]] || kill -TERM "$PPID"
+    ;;
 esac
 exec /bin/mv "$@"
 EOF
@@ -217,6 +237,7 @@ check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST
 DEST="$(fresh_dest damaged with-old)"
 run_install "$DEST" "$WORK/damaged.zip"; STATUS=$?
 check "a damaged download is refused"                  not is_eq "$STATUS" 0
+check "  and the reason given is the damage"           grep -q "damaged or incomplete" "$LOG"
 check "  and the old copy is still installed"          is_eq "$(marker_of "$DEST")" old
 check "  and the old copy still runs"                  "$DEST/Flow.app/Contents/MacOS/Flow"
 check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
@@ -229,6 +250,7 @@ check "  and the new copy is in place"                 is_eq "$(marker_of "$DEST
 DEST="$(fresh_dest other with-old)"
 run_install "$DEST" "$WORK/other.zip"; STATUS=$?
 check "a different app named Flow.app is refused"      not is_eq "$STATUS" 0
+check "  and the reason given is that it's the wrong app" grep -q "isn't Free Flow" "$LOG"
 check "  and the old copy is still installed"          is_eq "$(marker_of "$DEST")" old
 
 DEST="$(fresh_dest halfway with-old)"
@@ -252,9 +274,17 @@ DEST="$(fresh_dest interrupted with-old)"
 export MV_MODE=interrupt
 run_install "$DEST" "$WORK/good.zip" "$BROKEN_MV"; STATUS=$?
 unset MV_MODE
-check "an install interrupted at the final swap stops" not is_eq "$STATUS" 0
+check "an install interrupted at the final swap stops as interrupted" is_eq "$STATUS" 130
 check "  and the old copy was put back"                is_eq "$(marker_of "$DEST")" old
 check "  and the old copy still runs"                  "$DEST/Flow.app/Contents/MacOS/Flow"
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest interrupted-twice with-old)"
+export MV_MODE=interrupt-twice
+run_install "$DEST" "$WORK/good.zip" "$BROKEN_MV"; STATUS=$?
+unset MV_MODE
+check "a second interruption during the clean-up doesn't cut it short" is_eq "$STATUS" 130
+check "  and the old copy was put back"                is_eq "$(marker_of "$DEST")" old
 check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
 
 DEST="$(fresh_dest failed-while-running)"
@@ -262,20 +292,26 @@ make_app "$DEST" com.matsumedia.flow old /bin/sleep
 RUNNING="$(start_app "$DEST")"
 run_install "$DEST" "$WORK/damaged.zip"; STATUS=$?
 check "a refused download leaves a running copy running" is_running "$RUNNING"
-pkill -f "$DEST/Flow.app/Contents/MacOS/Flow" 2>/dev/null
+stop_app "$RUNNING"
 
 DEST="$(fresh_dest running)"
 make_app "$DEST" com.matsumedia.flow old /bin/sleep
 RUNNING="$(start_app "$DEST")"
 ELSEWHERE="$(start_app "$WORK/elsewhere")"
+# A copy whose location only ends the same way as the destination, the way
+# ~/Applications/Flow.app ends like /Applications/Flow.app.
+mkdir -p "$WORK/home$DEST"
+make_app "$WORK/home$DEST" com.matsumedia.flow lookalike /bin/sleep
+LOOKALIKE="$(start_app "$WORK/home$DEST")"
 run_install "$DEST" "$WORK/good.zip"; STATUS=$?
 check "installing over a running copy succeeds"        is_eq "$STATUS" 0
 check "  and the test really had a copy running"       test -n "$RUNNING"
 check "  and that copy was stopped"                    not is_running "$RUNNING"
 check "  and it was asked to quit by its own location" grep -qF -- "$DEST/Flow.app" "$OSASCRIPT_CALLS"
 check "  and a copy running from another folder was left alone" is_running "$ELSEWHERE"
+check "  and a copy whose location only ends the same way was left alone" is_running "$LOOKALIKE"
 check "  and the new copy is in place"                 is_eq "$(marker_of "$DEST")" new
-pkill -f "$WORK/elsewhere/Flow.app/Contents/MacOS/Flow" 2>/dev/null
+stop_app "$ELSEWHERE"; stop_app "$LOOKALIKE"
 
 # --- release.sh ---------------------------------------------------------------
 
@@ -292,6 +328,7 @@ if [[ "${1:-}" == "run" ]]; then
 fi
 out="$PWD/.build/release"
 for arg in "$@"; do [[ "$arg" == "--show-bin-path" ]] && { echo "$out"; exit 0; }; done
+[[ "${FAKE_BUILD_EXIT:-0}" == "0" ]] || exit "$FAKE_BUILD_EXIT"
 mkdir -p "$out" && cp /usr/bin/true "$out/Flow"
 EOF
 # gh: records that a release was published instead of publishing one.
@@ -332,7 +369,13 @@ run_release() {
       ./scripts/release.sh 9.9.9
   ) > "$LOG" 2>&1
 }
-tags_on_origin()    { git --git-dir "$ORIGIN" tag | wc -l | tr -d ' '; }
+tags_on_origin() {
+  # Says so if the scratch origin is broken, rather than counting that as none.
+  git --git-dir "$ORIGIN" rev-parse -q --verify main >/dev/null 2>&1 || { echo "no origin"; return; }
+  git --git-dir "$ORIGIN" tag | wc -l | tr -d ' '
+}
+changes_in_repo()   { git -C "$SANDBOX" status --porcelain | wc -l | tr -d ' '; }
+ahead_of_origin()   { git -C "$SANDBOX" rev-list --count origin/main..HEAD; }
 files_on_origin()   { git --git-dir "$ORIGIN" ls-tree -r --name-only main; }
 commits_on_origin() { git --git-dir "$ORIGIN" rev-list --count main; }
 version_in_repo()   { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$SANDBOX/Resources/Info.plist"; }
@@ -342,6 +385,7 @@ ORIGINAL_VERSION="$(version_in_repo)"
 echo "an api key, say" > "$SANDBOX/notes-to-self.txt"
 run_release; STATUS=$?
 check "a stray file in the folder stops the release"   not is_eq "$STATUS" 0
+check "  and the reason given is the stray file"       grep -q "uncommitted or untracked" "$LOG"
 check "  and it is never published"                    not grep -q "notes-to-self.txt" <(files_on_origin)
 check "  and nothing was tagged"                       is_eq "$(tags_on_origin)" 0
 check "  and no release was published"                 not grep -q "published" "$RELEASE_CALLS"
@@ -350,6 +394,7 @@ check "  and the version number was left alone"        is_eq "$(version_in_repo)
 make_repo failing
 run_release 1; STATUS=$?
 check "failing tests stop the release"                 not is_eq "$STATUS" 0
+check "  and the reason given is the tests"            grep -qi "tests failed" "$LOG"
 check "  and the tests were actually run"              grep -q "ran the tests" "$RELEASE_CALLS"
 check "  and nothing was tagged"                       is_eq "$(tags_on_origin)" 0
 check "  and no release was published"                 not grep -q "published" "$RELEASE_CALLS"
@@ -359,9 +404,44 @@ make_repo branch
 ( cd "$SANDBOX" && git checkout -q -b try-something ) >/dev/null 2>&1
 run_release; STATUS=$?
 check "a release from a side branch is refused"        not is_eq "$STATUS" 0
+check "  and the reason given is the branch"           grep -q "cut from main" "$LOG"
 check "  and nothing was tagged"                       is_eq "$(tags_on_origin)" 0
 check "  and no release was published"                 not grep -q "published" "$RELEASE_CALLS"
 check "  and the version number was left alone"        is_eq "$(version_in_repo)" "$ORIGINAL_VERSION"
+
+make_repo unpushed
+( cd "$SANDBOX" && echo "written here, never reviewed" > local-only.txt \
+    && git add local-only.txt && git commit -q -m "Local only" ) >/dev/null 2>&1
+run_release; STATUS=$?
+check "commits that were never pushed stop the release" not is_eq "$STATUS" 0
+check "  and the reason given is that main differs from GitHub's" grep -q "not the same as" "$LOG"
+check "  and they are not published by it"             not grep -q "local-only.txt" <(files_on_origin)
+check "  and nothing was tagged"                       is_eq "$(tags_on_origin)" 0
+check "  and no release was published"                 not grep -q "published" "$RELEASE_CALLS"
+check "  and the version number was left alone"        is_eq "$(version_in_repo)" "$ORIGINAL_VERSION"
+
+make_repo build-fails
+export FAKE_BUILD_EXIT=1
+run_release; STATUS=$?
+unset FAKE_BUILD_EXIT
+check "a failed build stops the release"               not is_eq "$STATUS" 0
+check "  and nothing was tagged"                       is_eq "$(tags_on_origin)" 0
+check "  and no release was published"                 not grep -q "published" "$RELEASE_CALLS"
+check "  and the version number was put back"          is_eq "$(version_in_repo)" "$ORIGINAL_VERSION"
+check "  and the folder is left with no changes"       is_eq "$(changes_in_repo)" 0
+run_release; STATUS=$?
+check "  and the next attempt goes through"            is_eq "$STATUS" 0
+
+make_repo push-fails
+printf '#!/bin/bash\nexit 1\n' > "$ORIGIN/hooks/pre-receive"; chmod +x "$ORIGIN/hooks/pre-receive"
+run_release; STATUS=$?
+check "a push that GitHub rejects stops the release"   not is_eq "$STATUS" 0
+check "  and no release was published"                 not grep -q "published" "$RELEASE_CALLS"
+check "  and no unpushed release commit is left behind" is_eq "$(ahead_of_origin)" 0
+check "  and the folder is left with no changes"       is_eq "$(changes_in_repo)" 0
+rm -f "$ORIGIN/hooks/pre-receive"
+run_release; STATUS=$?
+check "  and the next attempt goes through"            is_eq "$STATUS" 0
 
 make_repo clean
 run_release; STATUS=$?

@@ -36,10 +36,13 @@ SUDO=""
 
 # Runs however the script ends, including Ctrl-C and a failed step.
 finish() {
+  # A second, impatient Ctrl-C must not stop this halfway: it is the part
+  # that puts the old copy back.
+  trap '' INT TERM HUP
   # Stopped between moving the old copy aside and moving the new one in.
   if [[ -e "$PREVIOUS" && ! -e "$APP" ]]; then
     if $SUDO mv "$PREVIOUS" "$APP" 2>/dev/null; then
-      say "Your existing copy was put back."
+      say "Your existing copy was put back. Open it again to keep using it."
     else
       printf '!! Your existing copy is at %s\n   Rename it to %s to get it back.\n' \
         "$PREVIOUS" "$(basename "$APP")" >&2
@@ -54,20 +57,32 @@ trap 'exit 130' INT TERM HUP
 say()  { printf '\033[1m==>\033[0m %s\n' "$1"; }
 fail() { printf '\033[1;31m!!\033[0m %s\n' "$1" >&2; exit 1; }
 
+# Process ids of the copy at $APP, and of no other. The command line has to
+# begin with this exact path. Matching it as a pattern (pgrep -f, as this used
+# to) also catches a copy in ~/Applications, whose path ends the same way.
+running_copy() {
+  local exe="$APP/Contents/MacOS/Flow" pid command
+  ps -axww -o pid=,command= | while read -r pid command; do
+    if [[ "$command" == "$exe" || "$command" == "$exe "* ]]; then echo "$pid"; fi
+  done
+}
+
 # Quits the copy being replaced, and only that one. The old line was
 # `tell application "Flow" to quit`, which goes by name: it could reach a
 # different app called Flow, or a second copy of this one running from
 # somewhere else. This goes by the app's location on disk.
 quit_running_app() {
-  pgrep -f "$APP/Contents/MacOS/Flow" >/dev/null 2>&1 || return 0
+  [[ -n "$(running_copy)" ]] || return 0
   # Ask first, so it saves its history on the way out.
   osascript -e 'on run argv' -e 'tell application (item 1 of argv) to quit' -e 'end run' \
     "$APP" >/dev/null 2>&1 || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    pgrep -f "$APP/Contents/MacOS/Flow" >/dev/null 2>&1 || return 0
+    [[ -n "$(running_copy)" ]] || return 0
     sleep 0.5
   done
-  pkill -f "$APP/Contents/MacOS/Flow" 2>/dev/null || true
+  # It didn't answer, so stop it.
+  # shellcheck disable=SC2046  # one argument per process id is the point
+  kill $(running_copy) 2>/dev/null || true
   sleep 1
 }
 

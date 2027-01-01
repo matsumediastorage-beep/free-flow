@@ -3,10 +3,14 @@
 #
 #   ./scripts/release.sh 0.2.0
 #
-# Run it from a clean checkout of main. It stops before changing anything if
-# you are on another branch, if any file is uncommitted or untracked, or if
-# the tests fail. The repository is public, and the only thing a release adds
-# to it is the version number.
+# Run it from a clean checkout of main that matches GitHub's. It stops before
+# changing anything if you are on another branch, if any file is uncommitted
+# or untracked, if main here has commits GitHub doesn't (or the other way
+# round), or if the tests fail. The repository is public, and the only thing a
+# release adds to it is the version number.
+#
+# If it fails partway, before anything reached GitHub, it puts the checkout
+# back as it found it, so it can simply be run again.
 #
 # A .zip rather than the .dmg, because `install.sh` fetches it with `gh` and
 # `ditto` unpacks it without ever touching quarantine. The .dmg exists for
@@ -26,6 +30,22 @@ ZIP="$ROOT/build/FreeFlow-$VERSION.zip"
 
 stop() { echo "!! $1" >&2; exit 1; }
 
+# The commit this release starts from, once the checks below have passed.
+START=""
+PUSHED=false
+
+# Whatever this run changed here that never reached GitHub: the stamped
+# version number, and the release commit if it got that far. Left in place,
+# either one makes the next attempt refuse to start. The checkout was clean
+# and identical to GitHub's main at START, so going back to it discards
+# nothing but this run's own work.
+undo_unpublished() {
+  if [[ -n "$START" ]] && ! $PUSHED; then
+    git reset -q --hard "$START" || true
+  fi
+}
+trap undo_unpublished EXIT
+
 echo "==> Checking the checkout"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 [[ "$BRANCH" == "main" ]] \
@@ -39,9 +59,20 @@ if [[ -n "$(git status --porcelain)" ]]; then
    request, or move them out of the folder, then run this again. Nothing was changed."
 fi
 
+# `git push origin HEAD` publishes every commit GitHub doesn't have yet, not
+# only the release commit. So there must be none, and nothing missing either.
+git fetch --quiet origin main \
+  || stop "Couldn't reach GitHub to compare with its main. Nothing was changed."
+[[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] \
+  || stop "main here is not the same as main on GitHub: there are commits here
+   that were never pushed, or commits there that were never pulled. Releases
+   are cut from exactly what is on GitHub. Nothing was changed."
+
 echo "==> Testing"
 swift run FlowTests --skip-permissions \
   || stop "The tests failed, so nothing was released or changed."
+
+START="$(git rev-parse HEAD)"
 
 echo "==> Stamping version $VERSION"
 # sed, not PlistBuddy. PlistBuddy rewrites the entire file — it strips the
@@ -69,6 +100,7 @@ git add Resources/Info.plist
 git commit -m "Release $VERSION" || echo "    (nothing to commit)"
 git tag -f "v$VERSION"
 git push origin HEAD
+PUSHED=true
 # --force so re-cutting the same version (a bad build, a last-minute fix)
 # moves the tag instead of failing. `--tags` alone never overwrites.
 git push origin --force "refs/tags/v$VERSION"

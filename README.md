@@ -189,10 +189,12 @@ any app, and those are incompatible with the App Sandbox.
 ./scripts/package-dmg.sh              # optional, for a drag-install image
 ```
 
-Run it from a clean checkout of `main`. It stops before changing anything if you
-are on another branch, if any file is uncommitted or untracked, or if the tests
-fail. The repository is public; the only thing a release commits is the version
-number in `Resources/Info.plist`.
+Run it from a clean checkout of `main` that matches GitHub's. It stops before
+changing anything if you are on another branch, if any file is uncommitted or
+untracked, if `main` here has commits GitHub doesn't (or the other way round),
+or if the tests fail. The repository is public; the only thing a release adds to
+it is the version number in `Resources/Info.plist`. If it fails before anything
+reached GitHub, it puts the checkout back as it found it, so you can run it again.
 
 ### What every machine needs
 

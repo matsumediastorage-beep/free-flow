@@ -102,6 +102,13 @@ struct HistoryListView: View {
 
     /// Copies, hides the dashboard, then pastes into whatever was behind it.
     private func insert(_ entry: DictationEntry) {
+        // Pasting is a synthetic ⌘V, which macOS drops without Accessibility.
+        // Hiding the window and then typing nothing looks like a broken
+        // button, so stay here and copy instead, with the usual "Copied" mark.
+        guard Permissions.isGranted(.accessibility) else {
+            copy(entry)
+            return
+        }
         NSApp.keyWindow?.orderOut(nil)
         NSApp.hide(nil)
         Task {

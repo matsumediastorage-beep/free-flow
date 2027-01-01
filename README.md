@@ -89,9 +89,9 @@ every capital letter. Three rules prevent that:
 
 So `Shift+A` types `A`, a normal capitalized sentence types normally, and a
 deliberate hold starts dictation. This is covered by tests — see
-`Tests/FlowTests/HotkeyStateMachineTests.swift`.
+`Sources/FlowTests/HotkeyStateMachineTests.swift`.
 
-Prefer a different key? Settings → Dictation key. Right Shift, Right Option, and Fn have zero
+Prefer a different key? Settings → Dictation key. Right Option and Fn have zero
 typing conflict.
 
 ---
@@ -142,8 +142,6 @@ now** runs a deliberately messy sentence through it and shows the result.
 
 ---
 
----
-
 ## Installing it on someone else's Mac
 
 Send them **https://matsumediastorage-beep.github.io/free-flow/** — a page with
@@ -153,9 +151,11 @@ a copy button and one command:
 curl -fsSL https://raw.githubusercontent.com/matsumediastorage-beep/free-flow/main/install.sh | bash
 ```
 
-The installer checks the machine, pulls the latest release, puts `Flow.app` in
-`/Applications`, and launches it. Then macOS asks for the three permissions —
-that part is unavoidable and has to be done by hand.
+The installer checks the machine, pulls the latest release, checks the download
+is intact, puts `Flow.app` in `/Applications`, and launches it. An existing copy
+is only replaced once the new one is completely in place, so a failed or
+interrupted install leaves the old one working. Then macOS asks for the three
+permissions — that part is unavoidable and has to be done by hand.
 
 ### Why it isn't a double-click
 
@@ -185,10 +185,16 @@ any app, and those are incompatible with the App Sandbox.
 ### Cutting a release
 
 ```bash
-./scripts/build-app.sh release        # build the bundle
+./scripts/release.sh 0.2.0            # test, build, zip, tag, and publish to GitHub
 ./scripts/package-dmg.sh              # optional, for a drag-install image
-./scripts/release.sh 0.2.0            # zip, tag, and publish to GitHub
 ```
+
+Run it from a clean checkout of `main` that matches GitHub's. It stops before
+changing anything if you are on another branch, if any file is uncommitted or
+untracked, if `main` here has commits GitHub doesn't (or the other way round),
+or if the tests fail. The repository is public; the only thing a release adds to
+it is the version number in `Resources/Info.plist`. If it fails before anything
+reached GitHub, it puts the checkout back as it found it, so you can run it again.
 
 ### What every machine needs
 
@@ -209,6 +215,7 @@ any app, and those are incompatible with the App Sandbox.
 ./scripts/update.sh check    # build + tests only
 swift build                  # compile
 swift run FlowTests          # run the test suite
+./scripts/test-scripts.sh    # test install.sh and release.sh in throwaway folders
 ./scripts/build-app.sh       # debug bundle in ./build
 ./scripts/build-app.sh release --install
 ```

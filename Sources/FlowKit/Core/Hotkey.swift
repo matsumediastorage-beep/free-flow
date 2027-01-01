@@ -2,9 +2,9 @@ import CoreGraphics
 
 /// A modifier key that can act as the push-to-talk trigger.
 ///
-/// Only modifiers are offered, and only *right-hand* ones by default, because a
-/// bare letter key would be unusable and left-hand modifiers are the ones people
-/// actually use while typing.
+/// Only modifiers are offered, because a bare letter key would be unusable.
+/// Left Shift is the default. Both Shift keys double as typing keys, so they
+/// get the strictest guard: see `needsTypingGuard`.
 enum Hotkey: String, CaseIterable, Codable, Sendable {
     case leftShift
     case rightShift

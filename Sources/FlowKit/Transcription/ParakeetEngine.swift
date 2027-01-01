@@ -20,9 +20,6 @@ actor ParakeetEngine: TranscriptionEngine {
     /// How long the last `prepare()` took, split into its two real costs.
     private(set) var loadSeconds: Double = 0
     private(set) var warmupSeconds: Double = 0
-    /// True when the last load came straight from the on-disk cache via the
-    /// parallel fast path, rather than FluidAudio's download-and-load.
-    private(set) var usedFastPath = false
 
     var isReady: Bool { manager != nil }
 
@@ -38,7 +35,6 @@ actor ParakeetEngine: TranscriptionEngine {
         let models: AsrModels
         if let cached = await Self.loadCachedInParallel(logger: logger) {
             models = cached
-            usedFastPath = true
         } else {
             models = try await AsrModels.downloadAndLoad(
                 version: .v3,
@@ -46,7 +42,6 @@ actor ParakeetEngine: TranscriptionEngine {
                     progress(.loading(value.fractionCompleted))
                 }
             )
-            usedFastPath = false
         }
 
         let manager = AsrManager(config: .default)

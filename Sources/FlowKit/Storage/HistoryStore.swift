@@ -143,7 +143,19 @@ final class HistoryStore {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL) else { return }
+        // Nothing saved yet: a first launch.
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch {
+            // It's there but can't be opened (permissions, a failing disk).
+            // Carrying on as if there were no history would let the next
+            // save replace it.
+            logger.error("Couldn't open history: \(error.localizedDescription)")
+            setAsideUnreadableHistory()
+            return
+        }
         do {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601

@@ -32,6 +32,31 @@ func registerHistoryTests(_ suite: TestSuite) async {
         suite.expectEqual(reloaded.entries.count, 1, "the entry never reached disk")
     }
 
+    await suite.test("a history file that is there but can't be opened is kept, never overwritten") {
+        let folder = makeFolder()
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("history.json")
+        let original = Data(#"[{"text": "everything dictated so far"}]"#.utf8)
+        try original.write(to: file)
+        // No permission to read it: what a file restored from a backup, or
+        // copied over from another account, can look like to the app.
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+
+        let store = HistoryStore(fileURL: file)
+        store.add(entry("the first dictation after the failed read"))
+        store.save()
+
+        // Unlock whatever is in the folder now and look for the original.
+        var survivors = 0
+        for name in try fm.contentsOfDirectory(atPath: folder.path) {
+            let url = folder.appendingPathComponent(name)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            if (try? Data(contentsOf: url)) == original { survivors += 1 }
+        }
+        suite.expectEqual(survivors, 1, "the history that couldn't be opened was replaced")
+    }
+
     await suite.test("a history file that can't be read is set aside, never overwritten") {
         let folder = makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

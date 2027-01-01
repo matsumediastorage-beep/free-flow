@@ -1,7 +1,12 @@
 #!/bin/bash
-# Cuts a release: builds, zips, tags, and publishes to GitHub.
+# Cuts a release: tests, builds, zips, tags, and publishes to GitHub.
 #
 #   ./scripts/release.sh 0.2.0
+#
+# Run it from a clean checkout of main. It stops before changing anything if
+# you are on another branch, if any file is uncommitted or untracked, or if
+# the tests fail. The repository is public, and the only thing a release adds
+# to it is the version number.
 #
 # A .zip rather than the .dmg, because `install.sh` fetches it with `gh` and
 # `ditto` unpacks it without ever touching quarantine. The .dmg exists for
@@ -18,6 +23,25 @@ VERSION="${1:-}"
 REPO="${FREE_FLOW_REPO:-matsumediastorage-beep/free-flow}"
 BUNDLE="$ROOT/build/Flow.app"
 ZIP="$ROOT/build/FreeFlow-$VERSION.zip"
+
+stop() { echo "!! $1" >&2; exit 1; }
+
+echo "==> Checking the checkout"
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+[[ "$BRANCH" == "main" ]] \
+  || stop "Releases are cut from main, and this is '$BRANCH'. Nothing was changed."
+
+# The old script ran `git add -A` here, which published whatever happened to
+# be sitting in the folder: notes, exports, a key in a scratch file.
+if [[ -n "$(git status --porcelain)" ]]; then
+  git status --short >&2
+  stop "These files are uncommitted or untracked. Commit them through a pull
+   request, or move them out of the folder, then run this again. Nothing was changed."
+fi
+
+echo "==> Testing"
+swift run FlowTests --skip-permissions \
+  || stop "The tests failed, so nothing was released or changed."
 
 echo "==> Stamping version $VERSION"
 # sed, not PlistBuddy. PlistBuddy rewrites the entire file — it strips the
@@ -39,7 +63,9 @@ rm -f "$ZIP"
 ditto -c -k --keepParent "$BUNDLE" "$ZIP"
 
 echo "==> Tagging"
-git add -A
+# Only the version number. The checkout was clean when this started, so that
+# is the only tracked change there can be.
+git add Resources/Info.plist
 git commit -m "Release $VERSION" || echo "    (nothing to commit)"
 git tag -f "v$VERSION"
 git push origin HEAD

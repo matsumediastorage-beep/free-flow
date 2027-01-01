@@ -1,0 +1,362 @@
+#!/bin/bash
+# Tests for install.sh and release.sh.
+#
+#   ./scripts/test-scripts.sh
+#
+# Both scripts do things that can't be undone on a real machine: one replaces
+# the installed app, the other pushes to a public repository. So they are run
+# here against throwaway folders only:
+#
+#   install.sh  installs into a temp folder (FREE_FLOW_APP), never opens the
+#               app (FREE_FLOW_NO_LAUNCH), and gets its "download" from a
+#               stand-in `curl` that serves a tiny fake app. No network, and
+#               no message is sent to any real app: `osascript` is a stand-in.
+#   release.sh  runs inside a scratch git repository whose "origin" is another
+#               temp folder, with stand-ins for `swift`, `gh` and `security`.
+#               Nothing is built for real, nothing is signed with a real
+#               certificate, and nothing leaves this Mac.
+
+set -uo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$(pwd)"
+
+# Without this override install.sh would act on /Applications. Never run the
+# tests against a copy that lacks it.
+grep -q 'APP="${FREE_FLOW_APP:-' "$ROOT/install.sh" || {
+  echo "!! install.sh has no FREE_FLOW_APP override; refusing to run it." >&2
+  exit 2
+}
+
+WORK="$(mktemp -d)"
+# Anything still running out of the temp folder is one of the fake apps below.
+trap 'pkill -f "$WORK/" 2>/dev/null; chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
+
+PASSED=0
+FAILED=()
+LOG="$WORK/last-run.log"
+
+ok()   { PASSED=$((PASSED + 1)); echo "  ✓ $1"; }
+bad()  { FAILED+=("$1"); echo "  ✗ $1"; [[ -z "${2:-}" ]] || echo "      $2"; }
+check() {  # check "what should be true" <command...>
+  local name="$1"; shift
+  if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name" "last lines: $(tail -3 "$LOG" 2>/dev/null | tr '\n' ' ')"; fi
+}
+is_eq() { [[ "$1" == "$2" ]]; }
+not()   { ! "$@"; }
+
+# --- A tiny stand-in for the real app ----------------------------------------
+
+# make_app <folder> <bundle id> <marker> [program]: a signed Flow.app just real
+# enough for the installer's checks. The marker says which copy ended up
+# installed. The program is what the app "is": one that exits at once, unless a
+# test needs a copy that stays running.
+make_app() {
+  local app="$1/Flow.app"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  /bin/cp "${4:-/usr/bin/true}" "$app/Contents/MacOS/Flow"
+  cat > "$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>$2</string>
+  <key>CFBundleExecutable</key><string>Flow</string>
+  <key>CFBundleName</key><string>Flow</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>9.9.9</string>
+</dict></plist>
+EOF
+  echo "$3" > "$app/Contents/Resources/marker.txt"
+  codesign --force --deep --sign - "$app" >/dev/null 2>&1
+}
+zip_app()   { ditto -c -k --keepParent "$1/Flow.app" "$2"; }
+marker_of() { cat "$1/Flow.app/Contents/Resources/marker.txt" 2>/dev/null || echo "(no app)"; }
+leftovers() { find "$1" -mindepth 1 -maxdepth 1 ! -name "Flow.app" | wc -l | tr -d ' '; }
+
+# start_app <folder>: runs that folder's Flow.app the way a launched app looks
+# to the installer (by its full path) and prints its process id.
+start_app() {
+  ( "$1/Flow.app/Contents/MacOS/Flow" 300 >/dev/null 2>&1 & )
+  sleep 0.3
+  pgrep -f "$1/Flow.app/Contents/MacOS/Flow" | head -1
+}
+is_running() { [[ -n "$1" ]] && kill -0 "$1" 2>/dev/null; }
+
+mkdir -p "$WORK/good" "$WORK/damaged" "$WORK/other" "$WORK/old" "$WORK/elsewhere"
+make_app "$WORK/good" com.matsumedia.flow new
+zip_app "$WORK/good" "$WORK/good.zip"
+
+# Damaged: changed after it was signed, as a cut-off download would be.
+make_app "$WORK/damaged" com.matsumedia.flow new
+echo "truncated" > "$WORK/damaged/Flow.app/Contents/Resources/marker.txt"
+zip_app "$WORK/damaged" "$WORK/damaged.zip"
+
+# Some other app that happens to be called Flow.app.
+make_app "$WORK/other" com.example.something-else new
+zip_app "$WORK/other" "$WORK/other.zip"
+
+make_app "$WORK/old" com.matsumedia.flow old
+
+# Copies that stay running until stopped.
+make_app "$WORK/elsewhere" com.matsumedia.flow elsewhere /bin/sleep
+
+# --- Stand-ins for the tools the scripts call --------------------------------
+
+BIN="$WORK/bin"
+mkdir -p "$BIN"
+
+# curl: answers the "latest release" lookup, then "downloads" $FAKE_ZIP.
+cat > "$BIN/curl" <<'EOF'
+#!/bin/bash
+out=""; prev=""
+for arg in "$@"; do [[ "$prev" == "-o" ]] && out="$arg"; prev="$arg"; done
+if [[ -n "$out" ]]; then
+  /bin/cp "$FAKE_ZIP" "$out"
+else
+  echo '{"assets": [{"browser_download_url": "https://example.invalid/FreeFlow-9.9.9.zip"}]}'
+fi
+EOF
+
+# sudo: there is nobody to type a password in a test, so it always refuses.
+cat > "$BIN/sudo" <<'EOF'
+#!/bin/bash
+exit 1
+EOF
+# osascript: the installer asks a running copy to quit through this. The
+# stand-in writes down what was asked and reports failure, as if the app never
+# answered, so no real app is ever sent anything.
+OSASCRIPT_CALLS="$WORK/osascript-calls.log"
+cat > "$BIN/osascript" <<'EOF'
+#!/bin/bash
+echo "$*" >> "$OSASCRIPT_CALLS"
+exit 1
+EOF
+chmod +x "$BIN/curl" "$BIN/sudo" "$BIN/osascript"
+
+# A second tool folder whose `cp` dies halfway through copying an app (the
+# only folder copy the installer makes), the way a full disk or a yanked drive
+# would. Every other copy goes through untouched.
+BROKEN_CP="$WORK/broken-cp"
+mkdir -p "$BROKEN_CP"
+cat > "$BROKEN_CP/cp" <<'EOF'
+#!/bin/bash
+[[ "${1:-}" == "-R" ]] || exec /bin/cp "$@"
+for last in "$@"; do :; done
+mkdir -p "$last/Contents"
+echo "half" > "$last/Contents/partial"
+exit 1
+EOF
+chmod +x "$BROKEN_CP/cp"
+
+# A third whose `mv` fails the one move that puts the new copy in place, after
+# the old copy has been moved aside: the worst moment for anything to go wrong.
+# With MV_MODE=interrupt it also stops the installer there, as Ctrl-C would.
+BROKEN_MV="$WORK/broken-mv"
+mkdir -p "$BROKEN_MV"
+cat > "$BROKEN_MV/mv" <<'EOF'
+#!/bin/bash
+case "${1:-}" in
+  *.Flow.installing.*)
+    [[ "${MV_MODE:-fail}" != "interrupt" ]] || kill -TERM "$PPID"
+    exit 1 ;;
+esac
+exec /bin/mv "$@"
+EOF
+chmod +x "$BROKEN_MV/mv"
+
+# run_install <destination folder> <zip> [extra PATH entry]
+run_install() {
+  local path="$BIN:$PATH"
+  [[ -z "${3:-}" ]] || path="$3:$path"
+  : > "$OSASCRIPT_CALLS"
+  FAKE_ZIP="$2" FREE_FLOW_APP="$1/Flow.app" FREE_FLOW_NO_LAUNCH=1 PATH="$path" \
+    OSASCRIPT_CALLS="$OSASCRIPT_CALLS" bash "$ROOT/install.sh" > "$LOG" 2>&1
+}
+fresh_dest() {  # fresh_dest <name> [with-old]
+  local dest="$WORK/dest-$1"
+  mkdir -p "$dest"
+  [[ "${2:-}" != "with-old" ]] || cp -R "$WORK/old/Flow.app" "$dest/Flow.app"
+  echo "$dest"
+}
+
+# --- install.sh ---------------------------------------------------------------
+
+echo "install.sh"
+
+DEST="$(fresh_dest first)"
+run_install "$DEST" "$WORK/good.zip"; STATUS=$?
+check "a first install succeeds"                       is_eq "$STATUS" 0
+check "  and the app is in place"                      is_eq "$(marker_of "$DEST")" new
+check "  and what was installed is intact"             codesign --verify --deep --strict "$DEST/Flow.app"
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest replace with-old)"
+run_install "$DEST" "$WORK/good.zip"; STATUS=$?
+check "installing over an old copy succeeds"           is_eq "$STATUS" 0
+check "  and the new copy replaced it"                 is_eq "$(marker_of "$DEST")" new
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest damaged with-old)"
+run_install "$DEST" "$WORK/damaged.zip"; STATUS=$?
+check "a damaged download is refused"                  not is_eq "$STATUS" 0
+check "  and the old copy is still installed"          is_eq "$(marker_of "$DEST")" old
+check "  and the old copy still runs"                  "$DEST/Flow.app/Contents/MacOS/Flow"
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest other with-old)"
+run_install "$DEST" "$WORK/other.zip"; STATUS=$?
+check "a different app named Flow.app is refused"      not is_eq "$STATUS" 0
+check "  and the old copy is still installed"          is_eq "$(marker_of "$DEST")" old
+
+DEST="$(fresh_dest halfway with-old)"
+run_install "$DEST" "$WORK/good.zip" "$BROKEN_CP"; STATUS=$?
+check "a copy that dies halfway fails the install"     not is_eq "$STATUS" 0
+check "  and it was the copy that failed, not an earlier step" grep -q "Installing to" "$LOG"
+check "  and the old copy is still installed"          is_eq "$(marker_of "$DEST")" old
+check "  and the old copy still runs"                  "$DEST/Flow.app/Contents/MacOS/Flow"
+check "  and the half-copied app is cleaned up"        is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest swap-fails with-old)"
+export MV_MODE=fail
+run_install "$DEST" "$WORK/good.zip" "$BROKEN_MV"; STATUS=$?
+check "a failure at the final swap fails the install"  not is_eq "$STATUS" 0
+check "  and it got as far as moving the old copy aside" grep -q "Replacing the existing install" "$LOG"
+check "  and the old copy was put back"                is_eq "$(marker_of "$DEST")" old
+check "  and the old copy still runs"                  "$DEST/Flow.app/Contents/MacOS/Flow"
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest interrupted with-old)"
+export MV_MODE=interrupt
+run_install "$DEST" "$WORK/good.zip" "$BROKEN_MV"; STATUS=$?
+unset MV_MODE
+check "an install interrupted at the final swap stops" not is_eq "$STATUS" 0
+check "  and the old copy was put back"                is_eq "$(marker_of "$DEST")" old
+check "  and the old copy still runs"                  "$DEST/Flow.app/Contents/MacOS/Flow"
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest failed-while-running)"
+make_app "$DEST" com.matsumedia.flow old /bin/sleep
+RUNNING="$(start_app "$DEST")"
+run_install "$DEST" "$WORK/damaged.zip"; STATUS=$?
+check "a refused download leaves a running copy running" is_running "$RUNNING"
+pkill -f "$DEST/Flow.app/Contents/MacOS/Flow" 2>/dev/null
+
+DEST="$(fresh_dest running)"
+make_app "$DEST" com.matsumedia.flow old /bin/sleep
+RUNNING="$(start_app "$DEST")"
+ELSEWHERE="$(start_app "$WORK/elsewhere")"
+run_install "$DEST" "$WORK/good.zip"; STATUS=$?
+check "installing over a running copy succeeds"        is_eq "$STATUS" 0
+check "  and the test really had a copy running"       test -n "$RUNNING"
+check "  and that copy was stopped"                    not is_running "$RUNNING"
+check "  and it was asked to quit by its own location" grep -qF -- "$DEST/Flow.app" "$OSASCRIPT_CALLS"
+check "  and a copy running from another folder was left alone" is_running "$ELSEWHERE"
+check "  and the new copy is in place"                 is_eq "$(marker_of "$DEST")" new
+pkill -f "$WORK/elsewhere/Flow.app/Contents/MacOS/Flow" 2>/dev/null
+
+# --- release.sh ---------------------------------------------------------------
+
+echo ""
+echo "release.sh"
+
+# swift: "tests" pass or fail on demand; a "build" drops a small real binary
+# where build-app.sh looks for one.
+cat > "$BIN/swift" <<'EOF'
+#!/bin/bash
+if [[ "${1:-}" == "run" ]]; then
+  echo "ran the tests" >> "$RELEASE_CALLS"
+  exit "${FAKE_TESTS_EXIT:-0}"
+fi
+out="$PWD/.build/release"
+for arg in "$@"; do [[ "$arg" == "--show-bin-path" ]] && { echo "$out"; exit 0; }; done
+mkdir -p "$out" && cp /usr/bin/true "$out/Flow"
+EOF
+# gh: records that a release was published instead of publishing one.
+cat > "$BIN/gh" <<'EOF'
+#!/bin/bash
+echo "published: $*" >> "$RELEASE_CALLS"
+EOF
+# security: reports no signing certificates, so build-app.sh signs the fake
+# app ad hoc. Without this the build step reaches for the real certificate in
+# the keychain, and macOS stops the whole run to ask whether that is allowed.
+cat > "$BIN/security" <<'EOF'
+#!/bin/bash
+exit 0
+EOF
+chmod +x "$BIN/swift" "$BIN/gh" "$BIN/security"
+
+# make_repo <name>: a scratch copy of what release.sh needs, with its own
+# throwaway "origin". Sets SANDBOX, ORIGIN and RELEASE_CALLS.
+make_repo() {
+  SANDBOX="$WORK/repo-$1"
+  ORIGIN="$WORK/origin-$1.git"
+  RELEASE_CALLS="$WORK/calls-$1.log"
+  : > "$RELEASE_CALLS"
+  mkdir -p "$SANDBOX"
+  cp -R "$ROOT/scripts" "$ROOT/Resources" "$ROOT/.gitignore" "$SANDBOX/"
+  git init -q --bare "$ORIGIN"
+  (
+    cd "$SANDBOX" && git init -q -b main \
+      && git config user.name "Test" && git config user.email "test@example.invalid" \
+      && git add -A && git commit -q -m "Start" \
+      && git remote add origin "$ORIGIN" && git push -q origin main
+  ) >/dev/null 2>&1
+}
+run_release() {
+  (
+    cd "$SANDBOX" && RELEASE_CALLS="$RELEASE_CALLS" FAKE_TESTS_EXIT="${1:-0}" \
+      FREE_FLOW_REPO="example/not-a-real-repo" PATH="$BIN:$PATH" \
+      ./scripts/release.sh 9.9.9
+  ) > "$LOG" 2>&1
+}
+tags_on_origin()    { git --git-dir "$ORIGIN" tag | wc -l | tr -d ' '; }
+files_on_origin()   { git --git-dir "$ORIGIN" ls-tree -r --name-only main; }
+commits_on_origin() { git --git-dir "$ORIGIN" rev-list --count main; }
+version_in_repo()   { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$SANDBOX/Resources/Info.plist"; }
+
+make_repo stray
+ORIGINAL_VERSION="$(version_in_repo)"
+echo "an api key, say" > "$SANDBOX/notes-to-self.txt"
+run_release; STATUS=$?
+check "a stray file in the folder stops the release"   not is_eq "$STATUS" 0
+check "  and it is never published"                    not grep -q "notes-to-self.txt" <(files_on_origin)
+check "  and nothing was tagged"                       is_eq "$(tags_on_origin)" 0
+check "  and no release was published"                 not grep -q "published" "$RELEASE_CALLS"
+check "  and the version number was left alone"        is_eq "$(version_in_repo)" "$ORIGINAL_VERSION"
+
+make_repo failing
+run_release 1; STATUS=$?
+check "failing tests stop the release"                 not is_eq "$STATUS" 0
+check "  and the tests were actually run"              grep -q "ran the tests" "$RELEASE_CALLS"
+check "  and nothing was tagged"                       is_eq "$(tags_on_origin)" 0
+check "  and no release was published"                 not grep -q "published" "$RELEASE_CALLS"
+check "  and the version number was left alone"        is_eq "$(version_in_repo)" "$ORIGINAL_VERSION"
+
+make_repo branch
+( cd "$SANDBOX" && git checkout -q -b try-something ) >/dev/null 2>&1
+run_release; STATUS=$?
+check "a release from a side branch is refused"        not is_eq "$STATUS" 0
+check "  and nothing was tagged"                       is_eq "$(tags_on_origin)" 0
+check "  and no release was published"                 not grep -q "published" "$RELEASE_CALLS"
+check "  and the version number was left alone"        is_eq "$(version_in_repo)" "$ORIGINAL_VERSION"
+
+make_repo clean
+run_release; STATUS=$?
+check "a clean, passing repository releases"           is_eq "$STATUS" 0
+check "  and the tests ran first"                      grep -q "ran the tests" "$RELEASE_CALLS"
+check "  and the version number was stamped"           is_eq "$(version_in_repo)" 9.9.9
+check "  and the release commit reached origin"        is_eq "$(commits_on_origin)" 2
+check "  and that commit changed only the version file" \
+  is_eq "$(git --git-dir "$ORIGIN" show --name-only --format= main)" "Resources/Info.plist"
+check "  and the tag reached origin"                   is_eq "$(git --git-dir "$ORIGIN" tag)" v9.9.9
+check "  and the release was published with its zip"   grep -q "published: release create v9.9.9 .*FreeFlow-9.9.9.zip" "$RELEASE_CALLS"
+
+# --- Summary -------------------------------------------------------------------
+
+echo ""
+TOTAL=$((PASSED + ${#FAILED[@]}))
+if [[ ${#FAILED[@]} -eq 0 ]]; then
+  echo "$PASSED/$TOTAL script checks passed."
+  exit 0
+fi
+echo "$PASSED/$TOTAL passed — ${#FAILED[@]} FAILED"
+exit 1

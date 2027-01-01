@@ -58,6 +58,20 @@ struct AppleFormatter: TextFormatter {
 
     static var isAvailable: Bool { unavailableReason == nil }
 
+    #if canImport(FoundationModels)
+        /// The model, with the guardrails Apple provides for rewriting text
+        /// the user supplied themselves.
+        ///
+        /// The default guardrails are tuned for a chat assistant and refuse
+        /// ordinary dictation: "um so like can you send me the uh the file
+        /// tomorrow ok" came back as "May contain unsafe content", and the
+        /// cleanup then quietly dropped to the rule-based pass.
+        @available(macOS 26.0, *)
+        private static var model: SystemLanguageModel {
+            SystemLanguageModel(guardrails: .permissiveContentTransformations)
+        }
+    #endif
+
     // MARK: - Formatting
 
     var usesAI: Bool { Self.isAvailable }
@@ -68,7 +82,8 @@ struct AppleFormatter: TextFormatter {
     func prepare() async {
         #if canImport(FoundationModels)
             guard #available(macOS 26.0, *), Self.isAvailable else { return }
-            let session = LanguageModelSession(instructions: "Reply with one word.")
+            let session = LanguageModelSession(
+                model: Self.model, instructions: "Reply with one word.")
             session.prewarm()
         #endif
     }
@@ -89,6 +104,7 @@ struct AppleFormatter: TextFormatter {
                     seconds: Self.timeout(forCharacterCount: trimmed.count)
                 ) {
                     let session = LanguageModelSession(
+                        model: Self.model,
                         instructions: CleanupPrompt.onDeviceInstructions(for: context))
                     let response = try await session.respond(
                         to: CleanupPrompt.onDevicePrompt(transcript: trimmed, context: context),
@@ -144,7 +160,8 @@ struct AppleFormatter: TextFormatter {
     static func warmUp() async {
         #if canImport(FoundationModels)
             guard #available(macOS 26.0, *), isAvailable else { return }
-            let session = LanguageModelSession(instructions: "Reply with one word.")
+            let session = LanguageModelSession(
+                model: model, instructions: "Reply with one word.")
             _ = try? await session.respond(
                 to: "Say ok.",
                 options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 8))

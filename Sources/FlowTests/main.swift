@@ -15,6 +15,9 @@ await registerDictationTests(suite)
 print("\nText formatting")
 await registerFormattingTests(suite)
 
+print("\nHistory")
+await registerHistoryTests(suite)
+
 if !CommandLine.arguments.contains("--skip-permissions") {
     print("\nPermissions")
     print("  (macOS may show a microphone prompt — that is the point of the first test)")

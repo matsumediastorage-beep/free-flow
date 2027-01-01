@@ -30,8 +30,6 @@ BUNDLE="$ROOT/build/$APP_NAME.app"
 IDENTITY_NAME="Matsu Flow Dev"
 
 echo "==> Building ($CONFIG)"
-# -gnone in release: SwiftPM emits DWARF debug info even for release builds,
-# which is dead weight in a shipped binary. Debug builds keep it.
 # -gnone: SwiftPM emits DWARF debug info even for release builds, which is dead
 #   weight in a shipped binary. Debug builds keep it.
 # -Osize: optimise for size rather than speed. Worth 18% of the binary, and the
@@ -40,8 +38,10 @@ echo "==> Building ($CONFIG)"
 SWIFT_FLAGS=()
 [[ "$CONFIG" == "release" ]] && SWIFT_FLAGS=(-Xswiftc -gnone -Xswiftc -Osize)
 
-swift build -c "$CONFIG" --product "$APP_NAME" "${SWIFT_FLAGS[@]}"
-BIN_PATH="$(swift build -c "$CONFIG" --product "$APP_NAME" "${SWIFT_FLAGS[@]}" --show-bin-path)/$APP_NAME"
+# ${SWIFT_FLAGS[@]+...}: the bash that ships with macOS (3.2) treats an empty
+# array as unset under `set -u`, which stopped every debug build right here.
+swift build -c "$CONFIG" --product "$APP_NAME" ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}
+BIN_PATH="$(swift build -c "$CONFIG" --product "$APP_NAME" ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} --show-bin-path)/$APP_NAME"
 
 if [[ ! -x "$BIN_PATH" ]]; then
   echo "!! Build produced no binary at $BIN_PATH" >&2

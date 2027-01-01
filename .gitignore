@@ -12,6 +12,3 @@ xcuserdata/
 
 # macOS
 .DS_Store
-
-# Generated icon staging
-build/AppIcon.iconset/

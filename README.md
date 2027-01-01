@@ -89,9 +89,9 @@ every capital letter. Three rules prevent that:
 
 So `Shift+A` types `A`, a normal capitalized sentence types normally, and a
 deliberate hold starts dictation. This is covered by tests — see
-`Tests/FlowTests/HotkeyStateMachineTests.swift`.
+`Sources/FlowTests/HotkeyStateMachineTests.swift`.
 
-Prefer a different key? Settings → Dictation key. Right Shift, Right Option, and Fn have zero
+Prefer a different key? Settings → Dictation key. Right Option and Fn have zero
 typing conflict.
 
 ---
@@ -139,8 +139,6 @@ Two guarantees baked into the prompt and the code:
 
 Settings shows whether the last cleanup actually worked, and **Test cleanup
 now** runs a deliberately messy sentence through it and shows the result.
-
----
 
 ---
 

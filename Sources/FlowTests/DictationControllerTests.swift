@@ -33,8 +33,20 @@ private actor TestEngine: TranscriptionEngine {
     var pending: CheckedContinuation<Void, Never>?
     var progress: (@Sendable (PreparePhase) -> Void)?
     var transcriptions = 0
+    /// Every call to `transcribe`, including ones made before the model loaded.
+    var transcribeCalls = 0
+    var loadAttempts = 0
+    private var loadsToFail = 0
+    struct LoadFailure: Error {}
+    /// Makes the next `count` loads throw, as a missing model or dead network would.
+    func failLoads(_ count: Int) { loadsToFail = count }
     func prepare(progress: @escaping @Sendable (PreparePhase) -> Void) async throws {
         self.progress = progress
+        loadAttempts += 1
+        if loadsToFail > 0 {
+            loadsToFail -= 1
+            throw LoadFailure()
+        }
         preparing = true
         await withCheckedContinuation { pending = $0 }
         isReady = true
@@ -43,6 +55,7 @@ private actor TestEngine: TranscriptionEngine {
     func reportProgress() { progress?(.warming) }
     func setReady() { isReady = true }
     func transcribe(_ samples: [Float]) async throws -> Transcript {
+        transcribeCalls += 1
         guard isReady else { throw TranscriptionError.notReady }
         transcriptions += 1
         return Transcript(text: "Test speech.", processingTime: 0.01)
@@ -167,6 +180,59 @@ func registerDictationTests(_ suite: TestSuite) async {
         suite.expect(await eventually { recorder.starts == 2 })
         recorder.completeStart()
         suite.expect(await eventually { c.state == .listening })
+        c.stop()
+    }
+
+    await suite.test("a dictation after a failed model load loads the model again and is transcribed") {
+        let recorder = SlowRecorder(), engine = TestEngine()
+        await engine.failLoads(1)
+        let c = makeController(recorder, engine)
+        c.prepareEngine()
+        suite.expect(await eventually { c.state == .failed("Couldn't load the speech model.") })
+
+        c.handle(.armed); c.handle(.startedRecording)
+        suite.expect(await eventually { recorder.starts == 1 })
+        recorder.completeStart()
+        suite.expect(await eventually { c.state == .listening })
+        c.handle(.stoppedRecording)
+
+        suite.expect(await eventually { await engine.loadAttempts == 2 }, "the load was never retried")
+        // The words are already recorded, so this is still a dictation in
+        // progress, not a first-run "downloading" screen.
+        suite.expectEqual(c.state, .transcribing)
+        suite.expectEqual(await engine.transcribeCalls, 0, "transcribed before the model was loaded")
+        await engine.finishLoading()
+        suite.expect(await eventually { c.state == .finished("Test speech.") })
+        c.stop()
+    }
+
+    await suite.test("when the model still can't load, the dictation says so and the next one tries again") {
+        let recorder = SlowRecorder(), engine = TestEngine()
+        await engine.failLoads(2)
+        let c = makeController(recorder, engine)
+        c.prepareEngine()
+        suite.expect(await eventually { await engine.loadAttempts == 1 })
+        suite.expect(await eventually { c.state == .failed("Couldn't load the speech model.") })
+
+        c.handle(.armed); c.handle(.startedRecording)
+        suite.expect(await eventually { recorder.starts == 1 })
+        recorder.completeStart()
+        suite.expect(await eventually { c.state == .listening })
+        c.handle(.stoppedRecording)
+        suite.expect(await eventually { await engine.loadAttempts == 2 }, "the load was never retried")
+        suite.expect(
+            await eventually { c.state == .failed("Couldn't load the speech model.") },
+            "ended as \(c.state)")
+        suite.expectEqual(await engine.transcribeCalls, 0, "asked an unloaded model to transcribe")
+
+        c.handle(.armed); c.handle(.startedRecording)
+        suite.expect(await eventually { recorder.starts == 2 })
+        recorder.completeStart()
+        suite.expect(await eventually { c.state == .listening })
+        c.handle(.stoppedRecording)
+        suite.expect(await eventually { await engine.loadAttempts == 3 }, "gave up after one retry")
+        await engine.finishLoading()
+        suite.expect(await eventually { c.state == .finished("Test speech.") })
         c.stop()
     }
 

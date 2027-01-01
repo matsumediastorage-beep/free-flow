@@ -132,11 +132,17 @@ final class DictationController {
         state = .idle
     }
 
+    private static let modelLoadFailedMessage = "Couldn't load the speech model."
+
     /// Downloads (first run) and loads the speech models.
+    ///
+    /// Called at launch, and again by a dictation that finds the model still
+    /// missing because that first load failed.
     func prepareEngine() {
         guard prepareTask == nil else { return }
         preparePhase = .loading(0)
-        state = .preparing(.loading(0))
+        // A retry starts mid-dictation; that dictation's own state stays.
+        if !recordingActive, !processing { state = .preparing(.loading(0)) }
         prepareTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -162,7 +168,7 @@ final class DictationController {
                 self.preparePhase = nil
                 self.prepareTask = nil  // A later attempt may retry.
                 if case .preparing = self.state {
-                    self.state = .failed("Couldn't load the speech model.")
+                    self.state = .failed(Self.modelLoadFailedMessage)
                     self.clearFailureSoon()
                 }
             }
@@ -322,9 +328,19 @@ final class DictationController {
                 // The load is normally sub-second, so waiting it out beats
                 // failing — the audio is already captured either way.
                 if await !self.engine.isReady {
+                    // No load in flight means the last one failed: no network
+                    // on a first run, or the model's drive wasn't attached.
+                    // Nothing else tries again, so without this the app stays
+                    // deaf until it is relaunched.
+                    if self.prepareTask == nil { self.prepareEngine() }
                     self.logger.info("Dictation arrived before the model; waiting for load")
                     await self.prepareTask?.value
                     try Task.checkCancellation()
+                    guard await self.engine.isReady else {
+                        self.state = .failed(Self.modelLoadFailedMessage)
+                        self.clearFailureSoon()
+                        return
+                    }
                 }
 
                 let transcript = try await self.engine.transcribe(samples)

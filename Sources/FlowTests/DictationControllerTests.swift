@@ -84,8 +84,12 @@ private func makeController(
     insertText: @escaping @MainActor (String) -> TextInserter.Outcome = { _ in .pasted }
 ) -> DictationController {
     let defaults = UserDefaults(suiteName: "FlowTests.\(UUID())")!
+    // Sounds off, through the registration domain, which exists in memory
+    // only. Setting the property instead writes a preference file, and every
+    // test run used to leave one per controller in ~/Library/Preferences.
+    defaults.register(defaults: ["playSounds": false])
     let settings = Settings(defaults: defaults)
-    settings.playSounds = false
+    precondition(!settings.playSounds, "the tests would play sounds: has the setting's key changed?")
     return DictationController(settings: settings, history: history ?? makeHistory(), engine: engine,
         formatter: PassthroughFormatter(), recorder: recorder, insertText: insertText)
 }
@@ -264,6 +268,13 @@ func registerDictationTests(_ suite: TestSuite) async {
         if case .failed = c.state {} else {
             suite.expect(false, "the notice was already gone: \(c.state)")
         }
+        // ...and then it goes away by itself.
+        var cleared = false
+        for _ in 0..<80 where !cleared {
+            cleared = c.state == .idle
+            if !cleared { try? await Task.sleep(for: .milliseconds(50)) }
+        }
+        suite.expect(cleared, "the notice never went away: \(c.state)")
         c.stop()
     }
 

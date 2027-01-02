@@ -148,6 +148,7 @@ struct InputField: View {
     private let prompt: String
     @Binding private var text: String
     private let symbol: String?
+    private let isSecure: Bool
     private let onSubmit: () -> Void
 
     @FocusState private var isFocused: Bool
@@ -155,14 +156,16 @@ struct InputField: View {
     /// field that isn't in `text` yet.
     @State private var isComposing = false
 
-    /// `onSubmit` runs when Return is pressed.
+    /// `isSecure` shows dots for what is typed. `onSubmit` runs when Return is
+    /// pressed.
     init(
-        _ prompt: String, text: Binding<String>, symbol: String? = nil,
+        _ prompt: String, text: Binding<String>, symbol: String? = nil, isSecure: Bool = false,
         onSubmit: @escaping () -> Void = {}
     ) {
         self.prompt = prompt
         self._text = text
         self.symbol = symbol
+        self.isSecure = isSecure
         self.onSubmit = onSubmit
     }
 
@@ -176,7 +179,7 @@ struct InputField: View {
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }
-            TextField("", text: $text)
+            field
                 .textFieldStyle(.plain)
                 .font(Theme.ui(13))
                 .foregroundStyle(Theme.textPrimary)
@@ -198,6 +201,15 @@ struct InputField: View {
         ) { notification in
             guard isFocused, let editor = notification.object as? NSTextView else { return }
             isComposing = editor.hasMarkedText()
+        }
+    }
+
+    @ViewBuilder
+    private var field: some View {
+        if isSecure {
+            SecureField("", text: $text)
+        } else {
+            TextField("", text: $text)
         }
     }
 
@@ -292,27 +304,58 @@ struct SettingsRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(Theme.ui(13))
-                    .foregroundStyle(Theme.textPrimary)
-                if let detail {
-                    Text(detail)
-                        .font(Theme.ui(11.5))
-                        .foregroundStyle(Theme.textTertiary)
+        layout
+            .frame(minHeight: 40)
+            .overlay(alignment: .bottom) { Hairline() }
+    }
+
+    @ViewBuilder
+    private var layout: some View {
+        if detail == nil {
+            sideBySide
+        } else {
+            // A wide control in a small window would squeeze the detail into a
+            // column a word or two across, so there it goes underneath.
+            ViewThatFits(in: .horizontal) {
+                sideBySide
+                VStack(alignment: .leading, spacing: 0) {
+                    text.padding(.top, 8)
+                    styledControl.padding(.top, 3).padding(.bottom, 5)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, 8)
-            Spacer(minLength: 0)
-            // Less room than the text gets, so a 30-point button still fits a 40-point row.
-            control
-                .font(Theme.ui(13))
-                .padding(.vertical, 5)
         }
-        .frame(minHeight: 40)
-        .overlay(alignment: .bottom) { Hairline() }
+    }
+
+    private var sideBySide: some View {
+        HStack(spacing: 14) {
+            text
+                // The ideal is what has to fit for the two to share a line.
+                .frame(idealWidth: 200, maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+            // Less room than the text gets, so a 30-point button still fits a 40-point row.
+            styledControl
+        }
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(Theme.ui(13))
+                .foregroundStyle(Theme.textPrimary)
+            if let detail {
+                Text(detail)
+                    .font(Theme.ui(11.5))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var styledControl: some View {
+        control
+            .font(Theme.ui(13))
+            .padding(.vertical, 5)
     }
 }
 
@@ -355,6 +398,9 @@ struct Callout<Accessory: View>: View {
                 Image(systemName: symbol)
                     .font(Theme.symbol(14))
                     .foregroundStyle(tone.color)
+                    // As wide as the widest symbol used, so that the titles of
+                    // stacked callouts line up.
+                    .frame(width: 18)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title)

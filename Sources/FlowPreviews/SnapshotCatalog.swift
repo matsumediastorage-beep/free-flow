@@ -39,6 +39,16 @@ enum SnapshotCatalog {
             history("history-no-results", query: "zebra", icon: icon),
             words("words", notice: nil, icon: icon),
             words("words-cleanup-off", notice: WordsNotice.text(for: .off), icon: icon),
+            settings("settings-cleanup-off", .off, icon: icon),
+            settings(
+                "settings-on-device", .onDevice, cleanup: SampleData.cleanupStatus, icon: icon),
+            settings(
+                "settings-on-device-unavailable", .onDevice,
+                unavailableReason: "Apple Intelligence is turned off on this Mac.", icon: icon),
+            settings("settings-claude-no-key", .claude, icon: icon),
+            settings(
+                "settings-min", .onDevice, cleanup: SampleData.cleanupStatus, icon: icon,
+                size: CGSize(width: 780, height: 560)),
         ]
     }
 
@@ -94,6 +104,31 @@ enum SnapshotCatalog {
                         words: SampleData.words, draft: .constant(""), notice: notice, onAdd: {},
                         onRemove: { _ in }, onOpenSettings: {})
                 }))
+    }
+
+    /// Settings in the whole window, with no API key saved.
+    private static func settings(
+        _ name: String, _ engine: CleanupEngine, cleanup: CleanupStatus? = nil,
+        unavailableReason: String? = nil, icon: NSImage?,
+        size: CGSize = CGSize(width: 1120, height: 700)
+    ) -> Snapshot {
+        var sidebar = SampleData.sidebar()
+        sidebar.logo = icon
+        let status = SettingsStatus(
+            hasAPIKey: false, cleanup: cleanup, onDeviceUnavailableReason: unavailableReason,
+            launchAtLogin: true)
+        return Snapshot(
+            name: name, size: size,
+            view: AnyView(
+                WindowLayout(sidebar: sidebar, selection: .constant(.settings), onFinishSetup: {}) {
+                    SettingsContent(
+                        settings: SampleData.settings(engine), status: status,
+                        apiKey: .constant(""), testResult: nil, isTesting: false, onSaveKey: {},
+                        onTestCleanup: {}, onOpenAppleIntelligence: {}, onSetLaunchAtLogin: { _ in },
+                        onClearHistory: {}, onSettingsChanged: {})
+                }
+                .environment(\.calendar, SampleData.calendar)
+                .environment(\.locale, SampleData.locale)))
     }
 
     /// The sample dictations, with text that is hard to fit: far too much in

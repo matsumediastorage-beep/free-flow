@@ -92,6 +92,24 @@ func registerPreviewTests(_ suite: TestSuite) async {
         }
     }
 
+    await suite.test("sample settings do not depend on what the process already holds") {
+        // Registered defaults are shared by every `UserDefaults` in a process.
+        UserDefaults.standard.register(defaults: [
+            "hotkey": Hotkey.fn.rawValue, "holdThreshold": 0.55,
+            "cleanupStyle": CleanupStyle.light.rawValue, "useScreenContext": false,
+            "retentionDays": 365, "playSounds": false, "showInDock": false,
+        ])
+        let settings = SampleData.settings(.onDevice)
+        suite.expectEqual(settings.hotkey, .leftShift)
+        suite.expectEqual(settings.holdThreshold, 0.3)
+        suite.expectEqual(settings.cleanupEngine, .onDevice)
+        suite.expectEqual(settings.cleanupStyle, .polished)
+        suite.expectEqual(settings.useScreenContext, true)
+        suite.expectEqual(settings.retentionDays, 0)
+        suite.expectEqual(settings.playSounds, true)
+        suite.expectEqual(settings.showInDock, true)
+    }
+
     await suite.test("a picture that is one flat colour is a problem") {
         let size = CGSize(width: 40, height: 20)
         let blank = Snapshot(name: "blank", size: size, view: AnyView(Theme.windowBase))
@@ -140,6 +158,33 @@ func registerPreviewTests(_ suite: TestSuite) async {
             "the text draws as bright as #\(String(brightest, radix: 16))")
     }
 
+    await suite.test("an empty secure text box draws its hint in the quiet grey") {
+        let brightest = brightestPixel(inBoxHolding: "", isSecure: true)
+        suite.expect(
+            !ViewRenderer.isClose(brightest, Palette.controlBorder, tolerance: 40), "no hint drawn")
+        suite.expect(
+            isNoBrighter(brightest, than: Palette.textTertiary, allowance: 8),
+            "the hint draws as bright as #\(String(brightest, radix: 16))")
+    }
+
+    await suite.test("a secure text box does not draw what is typed") {
+        let size = CGSize(width: 240, height: 30)
+        @MainActor func picture(_ text: String, isSecure: Bool) -> NSBitmapImageRep {
+            ViewRenderer.bitmap(
+                InputField("Illustration", text: .constant(text), isSecure: isSecure)
+                    .environment(\.colorScheme, .dark),
+                size: size)
+        }
+        // Two words of one length: the dots are the same, the letters are not.
+        suite.expectEqual(
+            ViewRenderer.differingFraction(
+                picture("mmmm", isSecure: true), picture("iiii", isSecure: true)), 0)
+        suite.expect(
+            ViewRenderer.differingFraction(
+                picture("mmmm", isSecure: false), picture("iiii", isSecure: false)) > 0,
+            "the comparison must be able to fail")
+    }
+
     await suite.test("a text box's hint makes way for text still being composed") {
         // As a Japanese keyboard does it: on screen, but not in the binding yet.
         let size = CGSize(width: 240, height: 30)
@@ -173,6 +218,23 @@ func registerPreviewTests(_ suite: TestSuite) async {
             "the hint is still there behind the composed text")
     }
 
+    await suite.test("stacked callouts' titles line up, whatever their symbols") {
+        let symbols = [
+            "info.circle", "exclamationmark.triangle", "checkmark.seal", "checkmark.circle", "key",
+        ]
+        let edges = symbols.map { symbol in
+            // The symbol is drawn dimmer than the title, so only the title counts.
+            firstColumn(
+                brighterThan: 0xD0,
+                in: ViewRenderer.bitmap(
+                    Callout(symbol: symbol, tone: .info, title: "Illustration", detail: "")
+                        .background(Theme.windowBase),
+                    size: CGSize(width: 240, height: 60)))
+        }
+        suite.expect(edges.allSatisfy { $0 != nil }, "a title was not drawn")
+        suite.expectEqual(Set(edges).count, 1, "left edges, in pixels: \(edges)")
+    }
+
     await suite.test("the shared pieces draw, and stay dark") { expectSnapshots(suite, ["components"]) }
 
     await suite.test("the window frame draws, and stays dark in a Light process") {
@@ -201,6 +263,15 @@ func registerPreviewTests(_ suite: TestSuite) async {
 
     await suite.test("Words draws, and stays dark in a Light process") { expectSnapshots(suite, ["words", "words-cleanup-off"]) }
 
+    await suite.test("Settings draws, and stays dark in a Light process") {
+        expectSnapshots(
+            suite,
+            [
+                "settings-cleanup-off", "settings-on-device", "settings-on-device-unavailable",
+                "settings-claude-no-key", "settings-min",
+            ])
+    }
+
     await suite.test("the sidebar leaves the version line out when there is no version") {
         suite.expectEqual(SampleData.sidebar().versionLine, "Version 0.4.0")
         suite.expectEqual(SidebarState(isReady: true, hotkeyName: "Left Shift", missing: [], version: "").versionLine, nil)
@@ -210,9 +281,9 @@ func registerPreviewTests(_ suite: TestSuite) async {
 /// The brightest pixel of an `InputField` with this text in it. The box and its
 /// edge are both darker than any text, so this is the middle of a letter.
 @MainActor
-private func brightestPixel(inBoxHolding text: String) -> UInt32 {
+private func brightestPixel(inBoxHolding text: String, isSecure: Bool = false) -> UInt32 {
     let size = CGSize(width: 240, height: 30)
-    let box = InputField("Illustration", text: .constant(text))
+    let box = InputField("Illustration", text: .constant(text), isSecure: isSecure)
         .environment(\.colorScheme, .dark)
         .background(Theme.windowBase)
     return brightestPixel(ViewRenderer.bitmap(box, size: size))
@@ -234,6 +305,19 @@ private func brightestPixel(_ rep: NSBitmapImageRep, from firstColumn: Int = 0) 
         }
     }
     return brightest
+}
+
+/// The first column, in pixels, with a pixel whose red, green and blue are all
+/// above `level`.
+@MainActor
+private func firstColumn(brighterThan level: UInt8, in rep: NSBitmapImageRep) -> Int? {
+    guard let pixels = rep.bitmapData else { return nil }
+    return (0..<rep.pixelsWide).first { x in
+        (0..<rep.pixelsHigh).contains { y in
+            let pixel = pixels + y * rep.bytesPerRow + x * rep.samplesPerPixel
+            return (0..<3).allSatisfy { pixel[$0] > level }
+        }
+    }
 }
 
 /// The editable text field AppKit put somewhere under this view.

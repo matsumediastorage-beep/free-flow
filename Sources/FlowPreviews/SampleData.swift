@@ -20,16 +20,33 @@ enum SampleData {
 
     static let words = ["Supabase", "Aoi Studio", "Kenji", "Shimokitazawa", "OKR", "Figma"]
 
-    /// Settings that exist in memory only. Everything goes through the
-    /// registration domain, because setting a property writes a preference file.
+    /// The app's first-run settings, with this cleanup engine. Nothing is
+    /// saved, because it all goes through the registration domain; setting a
+    /// property would write a preference file. That domain is shared by every
+    /// `UserDefaults` in the process, so everything the Settings screen shows is
+    /// registered here, and a picture never shows what something else left there.
     @MainActor
     static func settings(_ engine: CleanupEngine) -> Settings {
         let defaults = UserDefaults(suiteName: "FlowTests.\(UUID())")!
-        defaults.register(defaults: ["cleanupEngine": engine.rawValue])
+        defaults.register(defaults: [
+            "hotkey": Hotkey.leftShift.rawValue,
+            "holdThreshold": 0.3,
+            "cleanupEngine": engine.rawValue,
+            "cleanupStyle": CleanupStyle.polished.rawValue,
+            "useScreenContext": true,
+            "retentionDays": 0,
+            "playSounds": true,
+            "showInDock": true,
+        ])
         let settings = Settings(defaults: defaults)
         precondition(settings.cleanupEngine == engine, "has the setting's key changed?")
         return settings
     }
+
+    /// A cleanup that worked, two minutes before `now`.
+    static let cleanupStatus = CleanupStatus(
+        at: now.addingTimeInterval(-120), succeeded: true, detail: "Cleaned on-device",
+        seconds: 0.64)
 
     static func sidebar(missing: [Permission] = []) -> SidebarState {
         SidebarState(isReady: true, hotkeyName: "Left Shift", missing: missing, version: "0.4.0")

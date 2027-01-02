@@ -52,7 +52,7 @@ struct SettingsView: View {
             }
 
             if settings.hotkey.needsTypingGuard {
-                Callout(
+                LegacyCallout(
                     symbol: "info.circle.fill",
                     tint: .blue,
                     title: "\(settings.hotkey.displayName) is also how you type capitals.",
@@ -136,7 +136,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var onDeviceStatus: some View {
         if let reason = AppleFormatter.unavailableReason {
-            Callout(
+            LegacyCallout(
                 symbol: "exclamationmark.triangle.fill",
                 tint: .orange,
                 title: "The on-device model isn't available.",
@@ -153,7 +153,7 @@ struct SettingsView: View {
                 .controlSize(.small)
             }
         } else {
-            Callout(
+            LegacyCallout(
                 symbol: "checkmark.seal.fill",
                 tint: .green,
                 title: "Ready — no key, no cost, nothing leaves this Mac.",
@@ -174,7 +174,7 @@ struct SettingsView: View {
         }
 
         if !KeychainStore.hasAPIKey {
-            Callout(
+            LegacyCallout(
                 symbol: "key",
                 tint: .orange,
                 title: "No key yet.",
@@ -330,7 +330,7 @@ struct SettingsView: View {
 
 /// An inline note with an icon — the shape macOS uses for "here's something you
 /// should know" without escalating to an alert.
-private struct Callout<Accessory: View>: View {
+private struct LegacyCallout<Accessory: View>: View {
     let symbol: String
     let tint: Color
     let title: String

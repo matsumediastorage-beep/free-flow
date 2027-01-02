@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+@testable import FlowKit
+
 /// One screen, in one state, to draw as a picture.
 struct Snapshot {
     let name: String
@@ -15,6 +17,81 @@ struct Snapshot {
 enum SnapshotCatalog {
     /// `icon` is the app icon, for the screens that show the logo.
     static func all(icon: NSImage?) -> [Snapshot] {
-        []
+        [
+            Snapshot(
+                name: "components", size: CGSize(width: 600, height: 400),
+                view: AnyView(ComponentSheet(icon: icon).environment(\.colorScheme, .dark)))
+        ]
+    }
+}
+
+/// Every shared piece on one sheet.
+private struct ComponentSheet: View {
+    let icon: NSImage?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 24) {
+            pieces.frame(width: 260, alignment: .leading)
+            settings
+        }
+        .padding(20)
+        // A fixed size, because the off-screen window resizes to fit its content:
+        // text that wraps would otherwise make it far taller than the picture.
+        .frame(width: 600, height: 400, alignment: .topLeading)
+        .background(Theme.windowBase)
+    }
+
+    private var pieces: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                AppLogo(size: 28, image: icon)
+                KeyCap("Right Option")
+            }
+            HStack(spacing: 8) {
+                Button {} label: { Label("Copy", systemImage: "doc.on.doc") }
+                    .buttonStyle(PrimaryButtonStyle())
+                Button("Paste again") {}.buttonStyle(SecondaryButtonStyle())
+            }
+            HStack(spacing: 8) {
+                Button {} label: { Label("Copy", systemImage: "doc.on.doc") }
+                    .buttonStyle(PrimaryButtonStyle())
+                Button("Paste again") {}.buttonStyle(SecondaryButtonStyle())
+            }
+            .disabled(true)
+            Button("See all in History") {}.buttonStyle(QuietButtonStyle())
+            HStack(spacing: 2) {
+                IconButton(systemName: "doc.on.doc", help: "Copy") {}
+                IconButton(systemName: "checkmark", help: "Copied", isActive: true) {}
+                IconButton(systemName: "trash", help: "Delete", isDestructive: true) {}
+            }
+            Hairline()
+            DiffText(
+                raw: "I moved the super base keys out of the client.",
+                final: "I moved the Supabase keys out of the client."
+            )
+            .font(Theme.ui(13))
+            .foregroundStyle(Theme.textPrimary)
+        }
+    }
+
+    private var settings: some View {
+        SettingsSection("Dictation", footer: "Small print under the last row.") {
+            SettingsRow("Dictation key") { KeyCap("Fn") }
+            SettingsRow("History", detail: "Kept on this Mac only.") {
+                Button("Clear") {}.buttonStyle(SecondaryButtonStyle())
+            }
+            Callout(
+                symbol: "info.circle", tone: .info, title: "Good to know",
+                detail: "A note long enough to need a second line in this column.")
+            Callout(
+                symbol: "checkmark.circle", tone: .good, title: "Ready",
+                detail: "Nothing leaves this Mac.")
+            Callout(
+                symbol: "exclamationmark.triangle", tone: .warning, title: "No key yet",
+                detail: "Cleanup is off until you add one."
+            ) {
+                Button("Add a key") {}.buttonStyle(SecondaryButtonStyle())
+            }
+        }
     }
 }

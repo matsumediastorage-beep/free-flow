@@ -119,44 +119,6 @@ struct HistoryListView: View {
     }
 }
 
-// MARK: - Diff
-
-/// The pasted text with the AI's changes marked: added or corrected words
-/// highlighted, dropped words (the ums, the misheard version) struck through.
-struct DiffText: View {
-    let raw: String
-    let final: String
-
-    var body: some View {
-        Text(attributed)
-    }
-
-    private var attributed: AttributedString {
-        var result = AttributedString()
-        let pieces = WordDiff.pieces(from: raw, to: final)
-        for (index, piece) in pieces.enumerated() {
-            if index > 0 { result += AttributedString(" ") }
-            switch piece {
-            case .same(let word):
-                result += AttributedString(word)
-            case .added(let word):
-                var part = AttributedString(word)
-                part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = Theme.violet
-                part[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] =
-                    Theme.violet.opacity(0.14)
-                result += part
-            case .removed(let word):
-                var part = AttributedString(word)
-                part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = Color.secondary
-                part[AttributeScopes.SwiftUIAttributes.StrikethroughStyleAttribute.self] =
-                    Text.LineStyle(pattern: .solid)
-                result += part
-            }
-        }
-        return result
-    }
-}
-
 // MARK: - Rows
 
 private struct EntryRow: View {
@@ -227,7 +189,7 @@ private struct EntryRow: View {
                 IconButton(
                     systemName: isCopied ? "checkmark" : "doc.on.doc",
                     help: "Copy",
-                    tint: isCopied ? Theme.violet : nil,
+                    isActive: isCopied,
                     action: onCopy
                 )
             }
@@ -247,25 +209,6 @@ private struct EntryRow: View {
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.12)) { isHovering = hovering }
         }
-    }
-}
-
-private struct IconButton: View {
-    let systemName: String
-    let help: String
-    var tint: Color?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 11.5))
-                .frame(width: 24, height: 24)
-                .foregroundStyle(tint ?? .secondary)
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(.borderless)
-        .help(help)
     }
 }
 

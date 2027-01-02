@@ -60,10 +60,43 @@ func registerPreviewTests(_ suite: TestSuite) async {
             suite.expectEqual(SampleData.settings(engine).cleanupEngine, engine)
         }
     }
+
+    await suite.test("a picture that is one flat colour is a problem") {
+        let size = CGSize(width: 40, height: 20)
+        let blank = Snapshot(name: "blank", size: size, view: AnyView(Theme.windowBase))
+        suite.expectEqual(problems(drawing: blank), ["blank is one flat colour"])
+
+        let speck = Theme.windowBase.overlay { Theme.accent.frame(width: 1, height: 1) }
+        let drawn = Snapshot(name: "drawn", size: size, view: AnyView(speck))
+        suite.expectEqual(problems(drawing: drawn), [])
+    }
+
+    await suite.test("the logo draws the picture it is given") {
+        let green = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
+            NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1).setFill(); rect.fill(); return true }
+        let rep = ViewRenderer.bitmap(AppLogo(size: 28, image: green).background(Theme.windowBase), size: CGSize(width: 28, height: 28))
+        let p = ViewRenderer.hex(rep, x: 14, y: 14)
+        let (r, g, b) = (Int((p >> 16) & 0xFF), Int((p >> 8) & 0xFF), Int(p & 0xFF))
+        // Not an exact colour: a picture is colour-matched as it is drawn (pure green came back as 4DFA01 when tried).
+        suite.expect(g > 200 && g > r + 100 && g > b + 100, "centre should be the green test picture")
+    }
+
+    await suite.test("the main button is light, and the secondary button is dark with an edge") {
+        @MainActor func pixel(_ style: some ButtonStyle, x: Int) -> UInt32 {
+            let view = Button("Copy") {}.buttonStyle(style).fixedSize()
+                .frame(width: 120, height: 30, alignment: .leading).background(Theme.windowBase)
+            return ViewRenderer.hex(ViewRenderer.bitmap(view, size: CGSize(width: 120, height: 30)), x: x, y: 15)
+        }
+        suite.expect(ViewRenderer.isClose(pixel(PrimaryButtonStyle(), x: 6), Palette.textPrimary), "primary fill")
+        suite.expect(ViewRenderer.isClose(pixel(SecondaryButtonStyle(), x: 0), Palette.controlBorder), "secondary edge")
+        // The fill is only 2 per channel away from the window behind it, so this one is held to 1.
+        suite.expect(ViewRenderer.isClose(pixel(SecondaryButtonStyle(), x: 6), Palette.controlFill, tolerance: 1), "secondary fill")
+    }
+
+    await suite.test("the shared pieces draw, and stay dark") { expectSnapshots(suite, ["components"]) }
 }
 
-/// Fails unless each name is in the catalog, draws at twice its stated size,
-/// and draws the same pixels in a Light process as in a Dark one.
+/// Fails unless each name is in the catalog and its picture has no problems.
 @MainActor
 func expectSnapshots(_ suite: TestSuite, _ names: [String]) {
     let catalog = SnapshotCatalog.all(icon: NSImage(contentsOfFile: "Resources/AppIcon.icns"))
@@ -72,12 +105,43 @@ func expectSnapshots(_ suite: TestSuite, _ names: [String]) {
             suite.expect(false, "no snapshot named \(name)")
             continue
         }
-        let dark = ViewRenderer.bitmap(snapshot.view, size: snapshot.size, process: .dark)
-        let light = ViewRenderer.bitmap(snapshot.view, size: snapshot.size, process: .light)
-        suite.expectEqual(dark.pixelsWide, Int(snapshot.size.width) * 2, "\(name) width")
-        suite.expectEqual(dark.pixelsHigh, Int(snapshot.size.height) * 2, "\(name) height")
-        let differing = ViewRenderer.differingFraction(dark, light)
-        suite.expect(
-            differing < 0.002, "\(name) changes in a Light process: \(differing) of its pixels")
+        for problem in problems(drawing: snapshot) { suite.expect(false, problem) }
     }
+}
+
+/// What is wrong with a picture, if anything: it must draw at twice its stated
+/// size, show something, and draw the same pixels in a Light process as in a
+/// Dark one.
+@MainActor
+private func problems(drawing snapshot: Snapshot) -> [String] {
+    let name = snapshot.name
+    let dark = ViewRenderer.bitmap(snapshot.view, size: snapshot.size, process: .dark)
+    let light = ViewRenderer.bitmap(snapshot.view, size: snapshot.size, process: .light)
+    var problems: [String] = []
+
+    let expected = (Int(snapshot.size.width) * 2, Int(snapshot.size.height) * 2)
+    if (dark.pixelsWide, dark.pixelsHigh) != expected {
+        problems.append("\(name) is \(dark.pixelsWide) x \(dark.pixelsHigh), not \(expected)")
+    }
+    if isOneColour(dark) || isOneColour(light) {
+        problems.append("\(name) is one flat colour")
+    }
+    let differing = ViewRenderer.differingFraction(dark, light)
+    if differing >= 0.002 {
+        problems.append("\(name) changes in a Light process: \(differing) of its pixels")
+    }
+    return problems
+}
+
+/// Whether every pixel is the same, as when a view draws nothing but its background.
+private func isOneColour(_ rep: NSBitmapImageRep) -> Bool {
+    guard let pixels = rep.bitmapData else { return true }
+    let samples = rep.samplesPerPixel
+    for y in 0..<rep.pixelsHigh {
+        let row = pixels + y * rep.bytesPerRow
+        for index in 0..<rep.pixelsWide * samples where row[index] != pixels[index % samples] {
+            return false
+        }
+    }
+    return true
 }

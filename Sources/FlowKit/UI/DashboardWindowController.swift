@@ -17,6 +17,7 @@ final class DashboardWindowController {
     private let settings: Settings
     private let dictation: DictationController
     private let actions: EntryActions
+    private let renameNote: RenameNoteModel
     private let onSettingsChanged: () -> Void
 
     init(
@@ -24,12 +25,14 @@ final class DashboardWindowController {
         settings: Settings,
         dictation: DictationController,
         actions: EntryActions,
+        renameNote: RenameNoteModel,
         onSettingsChanged: @escaping () -> Void
     ) {
         self.history = history
         self.settings = settings
         self.dictation = dictation
         self.actions = actions
+        self.renameNote = renameNote
         self.onSettingsChanged = onSettingsChanged
     }
 
@@ -80,6 +83,7 @@ final class DashboardWindowController {
                 settings: settings,
                 dictation: dictation,
                 actions: actions,
+                renameNote: renameNote,
                 onSettingsChanged: onSettingsChanged
             )
 

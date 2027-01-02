@@ -295,7 +295,7 @@ func registerPreviewTests(_ suite: TestSuite) async {
     await suite.test("the catalog holds every picture the design lists") {
         suite.expectEqual(SnapshotCatalog.all(icon: nil).map(\.name).sorted(), [
             "components", "history", "history-no-results", "home", "home-empty", "home-long", "home-min",
-            "pill-failed", "pill-finished", "pill-hands-free", "pill-listening", "pill-loading", "pill-polishing",
+            "home-rename-note", "pill-failed", "pill-finished", "pill-hands-free", "pill-listening", "pill-loading", "pill-polishing",
             "pill-reduce-transparency", "pill-starting", "pill-transcribing", "pill-warming",
             "settings-claude-no-key", "settings-cleanup-off", "settings-min", "settings-on-device",
             "settings-on-device-unavailable", "setup", "sidebar-finish-setup", "words", "words-cleanup-off"])
@@ -365,6 +365,8 @@ func registerPreviewTests(_ suite: TestSuite) async {
     await suite.test("Home draws, and stays dark in a Light process") {
         expectSnapshots(suite, ["home", "home-empty", "home-long", "home-min"])
     }
+
+    await suite.test("Home with the note draws, and stays dark in a Light process") { expectSnapshots(suite, ["home-rename-note"]) }
 
     await suite.test("an Earlier row on Home reads a list as one line") {
         @MainActor func home(_ text: String) -> NSBitmapImageRep {

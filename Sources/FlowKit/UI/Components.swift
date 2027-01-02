@@ -295,6 +295,21 @@ struct Hairline: View {
     }
 }
 
+/// The box around a notice at the top of a screen: an edge and no fill.
+struct NoticeFrame: ViewModifier {
+    var verticalPadding: CGFloat = 14
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.vertical, verticalPadding)
+            .padding(.horizontal, 14)
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Theme.border, lineWidth: 1)
+            }
+    }
+}
+
 // MARK: - Settings
 
 /// A heading, its rows, and a line of small print under them.

@@ -12,6 +12,7 @@ import Foundation
     await suite.test("the scanners catch what they are for") {
         suite.expectEqual(oldNameViolations(in: "let a = \"Quit Flow\"\nlet b = \"Free Flow needs\"").count, 2)
         suite.expectEqual(oldNameViolations(in: "// \"Flow\" is fine here\nlet c = base.appendingPathComponent(\"Flow\", isDirectory: true)\nlet d = \"like Wispr Flow\"\nimport FlowKit").count, 0)
+        suite.expectEqual(oldNameViolations(in: "let n = \"Flow is now \\(AppInfo.name). If Flow was in your Dock\"").count, 0)
         suite.expectEqual(oldNameViolations(in: "window.title = \"Flow\"").count, 1)
         suite.expectEqual(oldNameViolations(in: "Text(\"Flow\")").count, 1)
         suite.expectEqual(typeRuleViolations(in: "Text(a).font(.title).bold()\nText(b).font(.system(size: 12, weight: .semibold))").count, 4)
@@ -121,16 +122,17 @@ import Foundation
 /// Text inside string literals that still spells the old name. Comments don't
 /// count. A `"""` block is reported line by line.
 ///
-/// Matched with its capital F, so the bundle ID never counts. Three things may
+/// Matched with its capital F, so the bundle ID never counts. Four things may
 /// stay: exactly "Flow" where it names the data folder, straight after
 /// `.appendingPathComponent(`, exactly "FlowDashboard3" (the window's saved-size
-/// name), and "Wispr Flow", another product. "Flow" on its own anywhere else is
-/// reported.
+/// name), "Wispr Flow", another product, and the one-time note about the new
+/// name, which begins "Flow is now ". "Flow" on its own anywhere else is reported.
 func oldNameViolations(in source: String) -> [String] {
     stringLiterals(in: source).filter { literal in
         switch literal.text {
         case "Flow": return !literal.before.hasSuffix(".appendingPathComponent(")
         case "FlowDashboard3": return false
+        case let text where text.hasPrefix("Flow is now "): return false
         default: return literal.text.replacingOccurrences(of: "Wispr Flow", with: "").contains("Flow")
         }
     }

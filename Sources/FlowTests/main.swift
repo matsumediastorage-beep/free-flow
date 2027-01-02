@@ -45,6 +45,9 @@ await registerMenuModelTests(suite)
 print("\nOne copy at a time")
 await registerSingleInstanceTests(suite)
 
+print("\nRename note")
+await registerRenameNoteTests(suite)
+
 print("\nWindow")
 await registerWindowTests(suite)
 

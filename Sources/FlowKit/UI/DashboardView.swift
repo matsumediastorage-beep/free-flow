@@ -6,6 +6,7 @@ struct DashboardView: View {
     let settings: Settings
     let dictation: DictationController
     let actions: EntryActions
+    let renameNote: RenameNoteModel
     let onSettingsChanged: () -> Void
 
     @State private var selection: Panel = .home
@@ -45,6 +46,7 @@ struct DashboardView: View {
                 history: history,
                 dictation: dictation,
                 actions: actions,
+                renameNote: renameNote,
                 onOpenHistory: { selection = .history }
             )
         case .history:

@@ -35,6 +35,9 @@ enum SnapshotCatalog {
             home(
                 "home-min", entries: SampleData.entries(), icon: icon,
                 size: CGSize(width: 780, height: 560)),
+            home(
+                "home-rename-note", entries: SampleData.entries(), icon: icon,
+                note: RenameNote(offersLaunchAtLogin: true)),
             history("history", icon: icon),
             history("history-no-results", query: "zebra", icon: icon),
             words("words", notice: nil, icon: icon),
@@ -72,7 +75,7 @@ enum SnapshotCatalog {
     /// Home in the whole window.
     private static func home(
         _ name: String, entries: [DictationEntry], icon: NSImage?,
-        size: CGSize = CGSize(width: 1120, height: 700)
+        size: CGSize = CGSize(width: 1120, height: 700), note: RenameNote? = nil
     ) -> Snapshot {
         var sidebar = SampleData.sidebar()
         sidebar.logo = icon
@@ -85,7 +88,7 @@ enum SnapshotCatalog {
                 WindowLayout(sidebar: sidebar, selection: .constant(.home), onFinishSetup: {}) {
                     HomeContent(
                         model: model, hotkeyName: sidebar.hotkeyName, onCopy: { _ in },
-                        onPasteAgain: { _ in }, onOpenHistory: {})
+                        onPasteAgain: { _ in }, onOpenHistory: {}, note: note)
                 }))
     }
 

@@ -11,14 +11,21 @@ struct HomeContent: View {
     private let onCopy: (DictationEntry) -> Void
     private let onPasteAgain: (DictationEntry) -> Void
     private let onOpenHistory: () -> Void
+    private let note: RenameNote?
+    private let onDismissNote: () -> Void
+    private let onTurnOnLaunchAtLogin: () -> Void
 
     /// `copiedID` is the dictation to mark as just copied. `notice` is a line
-    /// shown under the card's buttons.
+    /// shown under the card's buttons. `note` is the one about the app's new name,
+    /// above everything else.
     init(
         model: HomeModel, hotkeyName: String, copiedID: UUID? = nil, notice: String? = nil,
         onCopy: @escaping (DictationEntry) -> Void,
         onPasteAgain: @escaping (DictationEntry) -> Void,
-        onOpenHistory: @escaping () -> Void
+        onOpenHistory: @escaping () -> Void,
+        note: RenameNote? = nil,
+        onDismissNote: @escaping () -> Void = {},
+        onTurnOnLaunchAtLogin: @escaping () -> Void = {}
     ) {
         self.model = model
         self.hotkeyName = hotkeyName
@@ -27,6 +34,9 @@ struct HomeContent: View {
         self.onCopy = onCopy
         self.onPasteAgain = onPasteAgain
         self.onOpenHistory = onOpenHistory
+        self.note = note
+        self.onDismissNote = onDismissNote
+        self.onTurnOnLaunchAtLogin = onTurnOnLaunchAtLogin
     }
 
     private static let sidePadding: CGFloat = 48
@@ -35,6 +45,13 @@ struct HomeContent: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if let note {
+                        RenameNoteBox(
+                            note: note, onDismiss: onDismissNote,
+                            onTurnOnLaunchAtLogin: onTurnOnLaunchAtLogin
+                        )
+                        .padding(.bottom, 16)
+                    }
                     title
                     Text("Let go, and your words land wherever the cursor is.")
                         .font(Theme.ui(13))
@@ -125,6 +142,34 @@ struct HomeContent: View {
             }
             Hairline()
         }
+    }
+}
+
+// MARK: - Note
+
+/// The one-time note about the app's new name.
+private struct RenameNoteBox: View {
+    let note: RenameNote
+    let onDismiss: () -> Void
+    let onTurnOnLaunchAtLogin: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(RenameNote.text)
+                .font(Theme.ui(13))
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                if note.offersLaunchAtLogin {
+                    Button("Turn on launch at login", action: onTurnOnLaunchAtLogin)
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+                Button("Got it", action: onDismiss)
+                    .buttonStyle(QuietButtonStyle())
+            }
+        }
+        .modifier(NoticeFrame())
     }
 }
 

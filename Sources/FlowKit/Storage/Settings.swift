@@ -35,6 +35,7 @@ final class Settings {
         self.retentionDays = defaults.object(forKey: Keys.retentionDays) as? Int ?? 0
         self.playSounds = defaults.object(forKey: Keys.playSounds) as? Bool ?? true
         self.showInDock = defaults.object(forKey: Keys.showInDock) as? Bool ?? true
+        self.renameNote = defaults.string(forKey: Keys.renameNote)
     }
 
     /// Dock icon + Cmd-Tab, or menu bar only. Menu-bar-only is tidier but makes
@@ -81,6 +82,12 @@ final class Settings {
         didSet { defaults.set(playSounds, forKey: Keys.playSounds) }
     }
 
+    /// Where the one-time note about the app's new name has got to: nil until the
+    /// first launch under that name, then "pending" or "done".
+    var renameNote: String? {
+        didSet { defaults.set(renameNote, forKey: Keys.renameNote) }
+    }
+
     private enum Keys {
         static let hotkey = "hotkey"
         static let holdThreshold = "holdThreshold"
@@ -92,5 +99,6 @@ final class Settings {
         static let retentionDays = "retentionDays"
         static let playSounds = "playSounds"
         static let showInDock = "showInDock"
+        static let renameNote = "renameNote"
     }
 }

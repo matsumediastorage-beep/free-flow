@@ -5,6 +5,7 @@ struct HomeView: View {
     private let history: HistoryStore
     private let dictation: DictationController
     private let actions: EntryActions
+    private let renameNote: RenameNoteModel
     private let onOpenHistory: () -> Void
 
     @State private var copiedID: UUID?
@@ -15,11 +16,12 @@ struct HomeView: View {
 
     init(
         history: HistoryStore, dictation: DictationController, actions: EntryActions,
-        onOpenHistory: @escaping () -> Void
+        renameNote: RenameNoteModel, onOpenHistory: @escaping () -> Void
     ) {
         self.history = history
         self.dictation = dictation
         self.actions = actions
+        self.renameNote = renameNote
         self.onOpenHistory = onOpenHistory
     }
 
@@ -36,7 +38,10 @@ struct HomeView: View {
                 notice: notice,
                 onCopy: copy,
                 onPasteAgain: pasteAgain,
-                onOpenHistory: onOpenHistory
+                onOpenHistory: onOpenHistory,
+                note: renameNote.note,
+                onDismissNote: renameNote.dismiss,
+                onTurnOnLaunchAtLogin: renameNote.turnOnLaunchAtLogin
             )
         }
     }

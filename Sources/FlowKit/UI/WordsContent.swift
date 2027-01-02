@@ -99,12 +99,7 @@ private struct NoticeBox: View {
                 .buttonStyle(SecondaryButtonStyle())
                 .fixedSize()
         }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 14)
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Theme.border, lineWidth: 1)
-        }
+        .modifier(NoticeFrame(verticalPadding: 12))
     }
 }
 

@@ -136,6 +136,18 @@ func registerPreviewTests(_ suite: TestSuite) async {
             || ViewRenderer.isClose(ViewRenderer.hex(rep, x: 207, y: 400), Palette.hairline), "sidebar edge at 208")
     }
 
+    await suite.test("a screen smaller than its area starts at the window's top, beside the sidebar") {
+        let frame = WindowLayout(sidebar: SampleData.sidebar(), selection: .constant(.home), onFinishSetup: {}) {
+            Theme.accent.frame(width: 40, height: 20)
+        }
+        let rep = ViewRenderer.bitmap(frame, size: CGSize(width: 1120, height: 700))
+        suite.expect(ViewRenderer.isClose(ViewRenderer.hex(rep, x: 212, y: 4), Palette.accent), "top-left of the detail area")
+    }
+
+    await suite.test("Home draws, and stays dark in a Light process") {
+        expectSnapshots(suite, ["home", "home-empty", "home-long", "home-min"])
+    }
+
     await suite.test("the sidebar leaves the version line out when there is no version") {
         suite.expectEqual(SampleData.sidebar().versionLine, "Version 0.4.0")
         suite.expectEqual(SidebarState(isReady: true, hotkeyName: "Left Shift", missing: [], version: "").versionLine, nil)

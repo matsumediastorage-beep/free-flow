@@ -29,7 +29,44 @@ enum SnapshotCatalog {
                     WindowLayout(
                         sidebar: unfinished, selection: .constant(.home), onFinishSetup: {}
                     ) { Color.clear })),
+            home("home", entries: SampleData.entries(), icon: icon),
+            home("home-empty", entries: [], icon: icon),
+            home("home-long", entries: longFirst, icon: icon),
+            home(
+                "home-min", entries: SampleData.entries(), icon: icon,
+                size: CGSize(width: 780, height: 560)),
         ]
+    }
+
+    /// Home in the whole window.
+    private static func home(
+        _ name: String, entries: [DictationEntry], icon: NSImage?,
+        size: CGSize = CGSize(width: 1120, height: 700)
+    ) -> Snapshot {
+        var sidebar = SampleData.sidebar()
+        sidebar.logo = icon
+        let model = HomeModel(
+            entries: entries, now: SampleData.now, calendar: SampleData.calendar,
+            locale: SampleData.locale)
+        return Snapshot(
+            name: name, size: size,
+            view: AnyView(
+                WindowLayout(sidebar: sidebar, selection: .constant(.home), onFinishSetup: {}) {
+                    HomeContent(
+                        model: model, hotkeyName: sidebar.hotkeyName, onCopy: { _ in },
+                        onPasteAgain: { _ in }, onOpenHistory: {})
+                }))
+    }
+
+    /// The sample dictations, with far more text in the newest one.
+    private static var longFirst: [DictationEntry] {
+        let entries = SampleData.entries()
+        let newest = entries[0]
+        let long = DictationEntry(
+            id: newest.id, createdAt: newest.createdAt, rawText: SampleData.longText,
+            finalText: SampleData.longText, audioDuration: newest.audioDuration,
+            appName: newest.appName)
+        return [long] + entries.dropFirst()
     }
 }
 

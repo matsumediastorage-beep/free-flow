@@ -47,6 +47,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             history: history,
             settings: settings,
             dictation: dictation,
+            actions: EntryActions(),
             onSettingsChanged: { [weak self] in
                 self?.applyFormatter()
                 self?.dictation.applySettings()

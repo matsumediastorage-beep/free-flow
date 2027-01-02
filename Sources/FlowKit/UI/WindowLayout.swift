@@ -249,7 +249,7 @@ struct WindowLayout<Detail: View>: View {
                 .background(Theme.sidebarBase)
                 .overlay(alignment: .trailing) { Theme.hairline.frame(width: 1) }
             detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Theme.windowBase)
         }
         .ignoresSafeArea(.container, edges: .top)

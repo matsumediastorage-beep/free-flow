@@ -9,6 +9,7 @@ struct DashboardView: View {
     @Bindable var history: HistoryStore
     @Bindable var settings: Settings
     let dictation: DictationController
+    let actions: EntryActions
     let onSettingsChanged: () -> Void
 
     @State private var selection: Panel = .home
@@ -156,9 +157,8 @@ struct DashboardView: View {
         case .home:
             HomeView(
                 history: history,
-                settings: settings,
                 dictation: dictation,
-                onOpenSettings: { selection = .settings },
+                actions: actions,
                 onOpenHistory: { selection = .history }
             )
             .navigationTitle("")

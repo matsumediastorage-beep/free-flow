@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import ServiceManagement
+import os
 
 /// What the note needs from the login item. Tests use a stand-in, so they never
 /// touch the real one.
@@ -54,6 +55,7 @@ struct RenameNote: Equatable {
 final class RenameNoteModel {
     private static let pending = "pending"
     private static let done = "done"
+    private nonisolated static let logger = Logger(subsystem: "com.matsumedia.flow", category: "login-item")
 
     private(set) var note: RenameNote?
     /// True only on the launch that first shows the note.
@@ -61,15 +63,19 @@ final class RenameNoteModel {
 
     private let loginItem: any LoginItem
     private let store: (String) -> Void
+    private let onLoginItemError: (_ step: String, _ error: any Error) -> Void
 
     /// `stored` is nil on the first launch under the new name, then "pending"
-    /// or "done". `store` saves the next value.
+    /// or "done". `store` saves the next value. `onLoginItemError` is told which
+    /// step failed, "unregister" or "register", and why; it logs unless given.
     init(
         stored: String?, hadDataAtLaunch: Bool, loginItem: any LoginItem,
-        store: @escaping (String) -> Void
+        store: @escaping (String) -> Void,
+        onLoginItemError: @escaping (_ step: String, _ error: any Error) -> Void = logLoginItemError
     ) {
         self.loginItem = loginItem
         self.store = store
+        self.onLoginItemError = onLoginItemError
         let isFirstLaunch = stored == nil
         opensWindowAtLaunch = isFirstLaunch && hadDataAtLaunch
 
@@ -77,10 +83,12 @@ final class RenameNoteModel {
             // Saved before the login item is touched, so that happens only once.
             store(hadDataAtLaunch ? Self.pending : Self.done)
             if hadDataAtLaunch, loginItem.isEnabled {
-                // It still points at the old file. If this fails, the note
-                // offers to turn it on instead.
-                try? loginItem.unregister()
-                try? loginItem.register()
+                // It still points at the old file. The launch carries on if this
+                // fails. An item left off is offered in the note; one that could
+                // not be unregistered may still point at the old file, and only
+                // the log says so.
+                unregister()
+                register()
             }
         }
         if opensWindowAtLaunch || stored == Self.pending {
@@ -95,7 +103,24 @@ final class RenameNoteModel {
 
     /// The button goes away if this worked.
     func turnOnLaunchAtLogin() {
-        try? loginItem.register()
+        register()
         note?.offersLaunchAtLogin = !loginItem.isEnabled
+    }
+
+    private func unregister() {
+        do { try loginItem.unregister() } catch { onLoginItemError("unregister", error) }
+    }
+
+    private func register() {
+        do { try loginItem.register() } catch { onLoginItemError("register", error) }
+    }
+
+    /// The domain and code are public, so the log can be read afterwards. The
+    /// description could name a file, so it stays private.
+    private nonisolated static func logLoginItemError(step: String, error: any Error) {
+        let details = error as NSError
+        logger.error(
+            "Login item \(step, privacy: .public) failed: \(details.domain, privacy: .public) \(details.code, privacy: .public) \(details.localizedDescription, privacy: .private)"
+        )
     }
 }

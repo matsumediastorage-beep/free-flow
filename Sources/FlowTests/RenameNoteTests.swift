@@ -5,10 +5,10 @@ import ServiceManagement
 
 /// A stand-in for the login item. The real one is never built or changed here.
 private final class FakeLoginItem: LoginItem {
-    var isEnabled: Bool; var registerFails = false; var log: [String] = []
+    var isEnabled: Bool; var registerFails = false; var unregisterFails = false; var log: [String] = []
     init(enabled: Bool) { isEnabled = enabled }
     func register() throws { log.append("register"); if registerFails { throw CocoaError(.featureUnsupported) }; isEnabled = true }
-    func unregister() throws { log.append("unregister"); isEnabled = false }
+    func unregister() throws { log.append("unregister"); if unregisterFails { throw CocoaError(.featureUnsupported) }; isEnabled = false }
 }
 
 /// Who sees the note about the new name, and what it does to the login item.
@@ -47,6 +47,35 @@ private final class FakeLoginItem: LoginItem {
     await suite.test("once dismissed it never shows again") {
         let (model, _) = make(stored: "done", data: true, item: FakeLoginItem(enabled: false))
         suite.expect(model.note == nil && !model.opensWindowAtLaunch, "no note")
+    }
+    /// A model that lists which login item steps it reported as failed.
+    func makeReporting(_ item: FakeLoginItem) -> (RenameNoteModel, () -> [String]) {
+        var failed: [String] = []
+        let model = RenameNoteModel(
+            stored: nil, hadDataAtLaunch: true, loginItem: item, store: { _ in },
+            onLoginItemError: { step, _ in failed.append(step) })
+        return (model, { failed })
+    }
+    await suite.test("a failed unregister is reported, and registering is still tried") {
+        let item = FakeLoginItem(enabled: true); item.unregisterFails = true
+        let (model, failed) = makeReporting(item)
+        suite.expectEqual(failed(), ["unregister"]); suite.expectEqual(item.log, ["unregister", "register"])
+        suite.expectEqual(model.note, RenameNote(offersLaunchAtLogin: false))
+    }
+    await suite.test("a failed register is reported, at launch and from the note's button") {
+        let item = FakeLoginItem(enabled: true); item.registerFails = true
+        let (model, failed) = makeReporting(item)
+        suite.expectEqual(failed(), ["register"])
+        model.turnOnLaunchAtLogin()
+        suite.expectEqual(failed(), ["register", "register"])
+        suite.expectEqual(model.note, RenameNote(offersLaunchAtLogin: true))
+    }
+    await suite.test("nothing is reported when the login item does as it is told") {
+        let (_, failedAtLaunch) = makeReporting(FakeLoginItem(enabled: true))
+        suite.expectEqual(failedAtLaunch(), [])
+        let (model, failed) = makeReporting(FakeLoginItem(enabled: false))
+        model.turnOnLaunchAtLogin()
+        suite.expectEqual(failed(), [])
     }
     await suite.test("the note says what changed") {
         suite.expectEqual(RenameNote.text, "Flow is now Dictate. Your history, words and settings came with you. If Flow was in your Dock, drag Dictate there instead.")

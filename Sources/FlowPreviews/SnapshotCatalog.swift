@@ -31,10 +31,12 @@ enum SnapshotCatalog {
                     ) { Color.clear })),
             home("home", entries: SampleData.entries(), icon: icon),
             home("home-empty", entries: [], icon: icon),
-            home("home-long", entries: longFirst, icon: icon),
+            home("home-long", entries: awkward, icon: icon),
             home(
                 "home-min", entries: SampleData.entries(), icon: icon,
                 size: CGSize(width: 780, height: 560)),
+            history("history", icon: icon),
+            history("history-no-results", query: "zebra", icon: icon),
         ]
     }
 
@@ -58,15 +60,42 @@ enum SnapshotCatalog {
                 }))
     }
 
-    /// The sample dictations, with far more text in the newest one.
-    private static var longFirst: [DictationEntry] {
+    /// History in the whole window, with every sample dictation to search.
+    private static func history(_ name: String, query: String = "", icon: NSImage?) -> Snapshot {
+        var sidebar = SampleData.sidebar()
+        sidebar.logo = icon
+        let groups = HistoryGrouping.groups(
+            entries: SampleData.entries(), query: query, now: SampleData.now,
+            calendar: SampleData.calendar, locale: SampleData.locale)
+        return Snapshot(
+            name: name, size: CGSize(width: 1120, height: 700),
+            view: AnyView(
+                WindowLayout(sidebar: sidebar, selection: .constant(.history), onFinishSetup: {}) {
+                    HistoryContent(
+                        isEmpty: false, groups: groups, query: .constant(query), copiedID: nil,
+                        onCopy: { _ in }, onPaste: { _ in }, onTogglePin: { _ in },
+                        onDelete: { _ in })
+                }
+                .environment(\.calendar, SampleData.calendar)
+                .environment(\.locale, SampleData.locale)))
+    }
+
+    /// The sample dictations, with text that is hard to fit: far too much in
+    /// the newest one, then line breaks, then 299 characters with no spaces.
+    private static var awkward: [DictationEntry] {
         let entries = SampleData.entries()
-        let newest = entries[0]
-        let long = DictationEntry(
-            id: newest.id, createdAt: newest.createdAt, rawText: SampleData.longText,
-            finalText: SampleData.longText, audioDuration: newest.audioDuration,
-            appName: newest.appName)
-        return [long] + entries.dropFirst()
+        let texts = [
+            SampleData.longText,
+            "Shopping list:\ngrey card stock\ntwo rolls of tape\n\nAsk Hana about the lamps.",
+            String(repeating: "Shimokitazawa", count: 23),
+        ]
+        return zip(entries, texts).map(replacingText) + entries.dropFirst(texts.count)
+    }
+
+    private static func replacingText(of entry: DictationEntry, with text: String) -> DictationEntry {
+        DictationEntry(
+            id: entry.id, createdAt: entry.createdAt, rawText: text, finalText: text,
+            audioDuration: entry.audioDuration, appName: entry.appName)
     }
 }
 

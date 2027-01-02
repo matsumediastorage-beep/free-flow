@@ -30,6 +30,9 @@ await registerHomeModelTests(suite)
 print("\nCopy and paste")
 await registerEntryActionsTests(suite)
 
+print("\nHistory")
+await registerHistoryGroupingTests(suite)
+
 if !skipRendering {
     print("\nPictures")
     await registerPreviewTests(suite)

@@ -163,7 +163,7 @@ struct DashboardView: View {
             )
             .navigationTitle("")
         case .history:
-            HistoryListView(history: history)
+            HistoryListView(history: history, actions: actions)
                 .navigationTitle("History")
         case .dictionary:
             DictionaryView(settings: settings)

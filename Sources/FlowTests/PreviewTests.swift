@@ -148,6 +148,8 @@ func registerPreviewTests(_ suite: TestSuite) async {
         expectSnapshots(suite, ["home", "home-empty", "home-long", "home-min"])
     }
 
+    await suite.test("History draws, and stays dark in a Light process") { expectSnapshots(suite, ["history", "history-no-results"]) }
+
     await suite.test("the sidebar leaves the version line out when there is no version") {
         suite.expectEqual(SampleData.sidebar().versionLine, "Version 0.4.0")
         suite.expectEqual(SidebarState(isReady: true, hotkeyName: "Left Shift", missing: [], version: "").versionLine, nil)

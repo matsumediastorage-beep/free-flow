@@ -1,5 +1,5 @@
 #!/bin/bash
-# Signs Flow with a Developer ID certificate, sends it to Apple for
+# Signs Dictate with a Developer ID certificate, sends it to Apple for
 # notarization, and staples the result.
 #
 #   ./scripts/notarize.sh
@@ -24,11 +24,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 
-APP_NAME="Flow"
+APP_NAME="Dictate"
 BUNDLE="$ROOT/build/$APP_NAME.app"
 PROFILE="${NOTARY_PROFILE:-free-flow}"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Resources/Info.plist")"
-DMG="$ROOT/build/FreeFlow-$VERSION.dmg"
+DMG="$ROOT/build/Dictate-$VERSION.dmg"
 
 # `|| true` matters: grep exits non-zero when there is no such certificate,
 # and under `set -e` that would kill the script before the helpful message

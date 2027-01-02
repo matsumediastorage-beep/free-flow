@@ -10,16 +10,22 @@ struct Transcript: Sendable {
 
 /// What `prepare` is currently doing.
 ///
-/// Worth distinguishing, because the two phases fail and feel completely
+/// Worth distinguishing, because the phases fail and feel completely
 /// differently. Downloading has a real percentage and only happens once;
-/// warming has no measurable progress, happens on every launch, and used to
-/// leave the UI pinned at 100% looking hung.
+/// everything else has no measurable progress, happens on every launch, and
+/// used to leave the UI pinned at a percentage looking hung.
 enum PreparePhase: Equatable, Sendable {
-    /// Fetching weights on first run, then loading them. 0...1.
+    /// Fetching weights on first run. 0...1. An engine reports this only while
+    /// something is being downloaded.
     case loading(Double)
-    /// Running the throwaway inference that makes CoreML compile and specialise
-    /// the graph for the Neural Engine.
+    /// Everything with no percentage: opening the weights that are on disk,
+    /// compiling them, and the throwaway inference that makes CoreML
+    /// specialise the graph for the Neural Engine. Seconds, normally.
     case warming
+    /// The same work, once it has gone on long enough that it is the rare
+    /// long load, which takes minutes. Never reported by an engine. `DictationController` shows it in place of
+    /// `warming` once a load has run past its `slowSetupDelay`.
+    case takingLong
 }
 
 /// The speech-to-text backend, behind a protocol so the engine can be swapped

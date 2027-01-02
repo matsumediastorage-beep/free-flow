@@ -11,12 +11,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = Settings()
     private let history = HistoryStore()
     private let engine = ParakeetEngine()
+    private let loginItem = SystemLoginItem()
     private let logger = Logger(subsystem: "com.matsumedia.flow", category: "app")
 
     private var dictation: DictationController!
     private var overlay: OverlayController!
     private var dashboard: DashboardWindowController!
     private var menuBar: MenuBarController!
+    private var renameNote: RenameNoteModel!
 
     private let launchedAt = Date()
 
@@ -26,6 +28,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var readySeconds: Double = 0
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        // With or without a Dock icon: the window's shortcuts come from here.
+        NSApp.mainMenu = MainMenu.build(appName: AppInfo.name)
         applyActivationPolicy()
 
         dictation = DictationController(
@@ -43,10 +47,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3)
         overlay = OverlayController(controller: dictation, showsModelLoading: !modelsCached)
 
+        renameNote = RenameNoteModel(
+            stored: settings.renameNote,
+            hadDataAtLaunch: Self.hadDataAtLaunch,
+            loginItem: loginItem,
+            store: { [settings] in settings.renameNote = $0 }
+        )
+
+        let actions = EntryActions()
         dashboard = DashboardWindowController(
             history: history,
             settings: settings,
             dictation: dictation,
+            actions: actions,
+            renameNote: renameNote,
             onSettingsChanged: { [weak self] in
                 self?.applyFormatter()
                 self?.dictation.applySettings()
@@ -56,6 +70,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menuBar = MenuBarController(
             dictation: dictation,
+            history: history,
+            actions: actions,
             onOpenDashboard: { [weak self] in self?.dashboard.show() }
         )
 
@@ -96,6 +112,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if !Permissions.allGranted {
             promptForMissingPermissions()
+            dashboard.show()
+        } else if renameNote.opensWindowAtLaunch {
             dashboard.show()
         }
     }
@@ -167,6 +185,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             readySeconds: readySeconds,
             cleanupEngine: settings.cleanupEngine.rawValue,
             appleModelAvailable: AppleFormatter.isAvailable,
+            uiFontLoaded: Theme.uiFontLoaded,
+            launchAtLogin: loginItem.statusText,
             appPath: Bundle.main.bundlePath
         ).write()
     }
@@ -202,4 +222,26 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+}
+
+extension AppDelegate {
+    /// Whether this Mac already had the app's data before this launch wrote
+    /// anything. Set by `prepareToLaunch()`.
+    static private(set) var hadDataAtLaunch = false
+
+    /// Quits any other running copy of the app, then notes whether this Mac
+    /// already has the app's data.
+    ///
+    /// Call once, as the first line of `main()`, before the delegate (and so the
+    /// history store) exists: the store must not read the file while an older
+    /// copy can still write it.
+    @MainActor public static func prepareToLaunch() {
+        if SingleInstance.shouldGuard(ownBundleID: Bundle.main.bundleIdentifier) {
+            SingleInstance.quitOthers(
+                among: NSRunningApplication.runningApplications(
+                    withBundleIdentifier: SingleInstance.bundleID),
+                ownPID: getpid())
+        }
+        hadDataAtLaunch = RenameNote.hadData(in: LaunchStatus.fileURL.deletingLastPathComponent())
+    }
 }

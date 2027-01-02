@@ -35,9 +35,21 @@ let package = Package(
                 .unsafeFlags(["-parse-as-library"])
             ]
         ),
+        // Development only: draws screens to pictures from made-up data. Not a
+        // product, so the release build (`--product Flow`) never compiles it.
+        .target(
+            name: "FlowPreviews",
+            dependencies: ["FlowKit"],
+            path: "Sources/FlowPreviews"
+        ),
+        .executableTarget(
+            name: "FlowSnapshots",
+            dependencies: ["FlowPreviews"],
+            path: "Sources/FlowSnapshots"
+        ),
         .executableTarget(
             name: "FlowTests",
-            dependencies: ["FlowKit"],
+            dependencies: ["FlowKit", "FlowPreviews"],
             path: "Sources/FlowTests"
         ),
     ]

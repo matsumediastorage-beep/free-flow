@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Flow.app from the SwiftPM package.
+# Builds Dictate.app from the SwiftPM package.
 #
 # No Xcode required — this assembles the bundle by hand from the CLT toolchain.
 #
@@ -7,9 +7,10 @@
 #   ./scripts/build-app.sh release  release build
 #   ./scripts/build-app.sh release --install   also copy to /Applications
 #
-# TCC note: macOS ties Accessibility/Mic grants to the code signature AND the
-# path on disk. Run ./scripts/make-signing-cert.sh once so rebuilds keep their
-# permissions, and always run the app from the same path.
+# TCC note: macOS ties Accessibility/Mic grants to the bundle ID and the code
+# signature, not to the app's name or its path on disk (they survived the move
+# to Dictate.app in 0.4.0). Run ./scripts/make-signing-cert.sh once so rebuilds
+# keep their permissions.
 
 set -euo pipefail
 
@@ -22,16 +23,20 @@ for arg in "$@"; do
   [[ "$arg" == "--install" ]] && INSTALL=true
 done
 
-APP_NAME="Flow"
+# The SwiftPM product, and so the program inside the bundle, is still "Flow".
+# Only the bundle around it is called Dictate.
+PRODUCT="Flow"
+APP_NAME="Dictate"
 BUNDLE="$ROOT/build/$APP_NAME.app"
-# Still "Matsu Flow Dev" after the rename to Free Flow, on purpose: macOS ties
+# Where --install puts it. The override is for the tests, which must never
+# touch the real folder.
+APPS_DIR="${FREE_FLOW_APPS_DIR:-/Applications}"
+# Still "Matsu Flow Dev" after the rename to Dictate, on purpose: macOS ties
 # permission grants to the code signature, so minting a differently-named
 # certificate would make every existing install forget its permissions.
 IDENTITY_NAME="Matsu Flow Dev"
 
 echo "==> Building ($CONFIG)"
-# -gnone in release: SwiftPM emits DWARF debug info even for release builds,
-# which is dead weight in a shipped binary. Debug builds keep it.
 # -gnone: SwiftPM emits DWARF debug info even for release builds, which is dead
 #   weight in a shipped binary. Debug builds keep it.
 # -Osize: optimise for size rather than speed. Worth 18% of the binary, and the
@@ -40,8 +45,10 @@ echo "==> Building ($CONFIG)"
 SWIFT_FLAGS=()
 [[ "$CONFIG" == "release" ]] && SWIFT_FLAGS=(-Xswiftc -gnone -Xswiftc -Osize)
 
-swift build -c "$CONFIG" --product "$APP_NAME" "${SWIFT_FLAGS[@]}"
-BIN_PATH="$(swift build -c "$CONFIG" --product "$APP_NAME" "${SWIFT_FLAGS[@]}" --show-bin-path)/$APP_NAME"
+# ${SWIFT_FLAGS[@]+...}: the bash that ships with macOS (3.2) treats an empty
+# array as unset under `set -u`, which stopped every debug build right here.
+swift build -c "$CONFIG" --product "$PRODUCT" ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}
+BIN_PATH="$(swift build -c "$CONFIG" --product "$PRODUCT" ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} --show-bin-path)/$PRODUCT"
 
 if [[ ! -x "$BIN_PATH" ]]; then
   echo "!! Build produced no binary at $BIN_PATH" >&2
@@ -51,7 +58,7 @@ fi
 echo "==> Assembling $APP_NAME.app"
 rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
-cp "$BIN_PATH" "$BUNDLE/Contents/MacOS/$APP_NAME"
+cp "$BIN_PATH" "$BUNDLE/Contents/MacOS/$PRODUCT"
 
 # Strip the release binary — 8.6MB to 4.4MB, about half the app.
 #
@@ -63,10 +70,10 @@ cp "$BIN_PATH" "$BUNDLE/Contents/MacOS/$APP_NAME"
 # binary next to the bundle so a crash can still be read:
 #   atos -o build/Flow.unstripped -arch arm64 -l <load address> <address>
 if [[ "$CONFIG" == "release" ]]; then
-  cp "$BIN_PATH" "$ROOT/build/$APP_NAME.unstripped"
-  BEFORE="$(stat -f%z "$BUNDLE/Contents/MacOS/$APP_NAME")"
-  strip -rSTx "$BUNDLE/Contents/MacOS/$APP_NAME" 2>/dev/null
-  AFTER="$(stat -f%z "$BUNDLE/Contents/MacOS/$APP_NAME")"
+  cp "$BIN_PATH" "$ROOT/build/$PRODUCT.unstripped"
+  BEFORE="$(stat -f%z "$BUNDLE/Contents/MacOS/$PRODUCT")"
+  strip -rSTx "$BUNDLE/Contents/MacOS/$PRODUCT" 2>/dev/null
+  AFTER="$(stat -f%z "$BUNDLE/Contents/MacOS/$PRODUCT")"
   echo "==> Stripped: $((BEFORE / 1024))K -> $((AFTER / 1024))K"
 fi
 cp "$ROOT/Resources/Info.plist" "$BUNDLE/Contents/Info.plist"
@@ -94,11 +101,31 @@ else
   codesign --force --deep --sign - "$BUNDLE"
 fi
 
+# is_this_app <bundle>: whether an installed app is this one, whatever it is
+# called on disk.
+is_this_app() {
+  local id
+  id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true)"
+  [[ "$id" == "com.matsumedia.flow" ]]
+}
+
 if $INSTALL; then
-  echo "==> Installing to /Applications"
-  rm -rf "/Applications/$APP_NAME.app"
-  cp -R "$BUNDLE" "/Applications/$APP_NAME.app"
-  echo "    /Applications/$APP_NAME.app"
+  DEST="$APPS_DIR/$APP_NAME.app"
+  # Dictate is a common name. Never replace somebody else's app.
+  if [[ -e "$DEST" ]] && ! is_this_app "$DEST"; then
+    echo "!! A different app is already at $DEST. Nothing was installed." >&2
+    exit 1
+  fi
+  echo "==> Installing to $APPS_DIR"
+  rm -rf "$DEST"
+  cp -R "$BUNDLE" "$DEST"
+  echo "    $DEST"
+  # Before 0.4.0 this app was Flow.app. Two copies would both listen for the
+  # dictation key, so the old one goes, unless it is some other Flow.
+  if is_this_app "$APPS_DIR/Flow.app"; then
+    rm -rf "$APPS_DIR/Flow.app"
+    echo "    removed the old $APPS_DIR/Flow.app"
+  fi
 fi
 
 echo "==> Done: $BUNDLE"

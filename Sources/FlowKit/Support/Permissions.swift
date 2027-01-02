@@ -4,10 +4,12 @@ import IOKit.hid
 
 /// The three TCC permissions Flow needs, and the deep links to grant them.
 ///
-/// Important context: these grants are tied to the app's code signature *and*
-/// its path on disk. An ad-hoc signed build gets a fresh identity on every
-/// rebuild, so macOS silently forgets the grant. `scripts/make-signing-cert.sh`
-/// creates a stable identity to avoid that; see the README.
+/// Important context: these grants are tied to the app's bundle identifier and
+/// code signature, not to its name or its path on disk (they survived the move
+/// to Dictate.app in 0.4.0). An ad-hoc signed build gets a fresh identity on
+/// every rebuild, so macOS silently forgets the grant.
+/// `scripts/make-signing-cert.sh` creates a stable identity to avoid that; see
+/// the README.
 enum Permission: String, CaseIterable, Sendable {
     case accessibility
     case inputMonitoring
@@ -24,11 +26,11 @@ enum Permission: String, CaseIterable, Sendable {
     var why: String {
         switch self {
         case .accessibility:
-            return "Lets Flow paste text into whatever app you're using."
+            return "Lets \(AppInfo.name) paste text into whatever app you're using."
         case .inputMonitoring:
-            return "Lets Flow notice when you hold your dictation key."
+            return "Lets \(AppInfo.name) notice when you hold your dictation key."
         case .microphone:
-            return "Lets Flow hear you."
+            return "Lets \(AppInfo.name) hear you."
         }
     }
 

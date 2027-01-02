@@ -6,9 +6,9 @@ import os
 ///
 /// Two hard rules, because this sits directly in the paste path:
 ///
-///  1. **It can never block you.** A short, length-scaled timeout, and any failure — no key, no
-///     network, bad response, refusal — falls back to the raw transcript. You
-///     always get your text.
+///  1. **It can never block you.** A short, length-scaled timeout, and any
+///     failure — no network, bad response, refusal — hands the transcript to
+///     the fallback cleanup instead. You always get your text.
 ///  2. **It only reformats.** The prompt forbids answering, continuing, or
 ///     embellishing. Dictating "what's the capital of France" types that
 ///     question; it doesn't answer it.

@@ -20,9 +20,6 @@ actor ParakeetEngine: TranscriptionEngine {
     /// How long the last `prepare()` took, split into its two real costs.
     private(set) var loadSeconds: Double = 0
     private(set) var warmupSeconds: Double = 0
-    /// True when the last load came straight from the on-disk cache via the
-    /// parallel fast path, rather than FluidAudio's download-and-load.
-    private(set) var usedFastPath = false
 
     var isReady: Bool { manager != nil }
 
@@ -38,15 +35,11 @@ actor ParakeetEngine: TranscriptionEngine {
         let models: AsrModels
         if let cached = await Self.loadCachedInParallel(logger: logger) {
             models = cached
-            usedFastPath = true
         } else {
             models = try await AsrModels.downloadAndLoad(
                 version: .v3,
-                progressHandler: { value in
-                    progress(.loading(value.fractionCompleted))
-                }
+                progressHandler: { value in progress(Self.phase(for: value)) }
             )
-            usedFastPath = false
         }
 
         let manager = AsrManager(config: .default)
@@ -58,6 +51,21 @@ actor ParakeetEngine: TranscriptionEngine {
         progress(.warming)
         await warmUp(manager)
         self.manager = manager
+    }
+
+    /// What a step of FluidAudio's download is, to the person waiting.
+    ///
+    /// The library counts compiling what it fetched as the second half of the
+    /// same progress. That half has no percentage anyone can use, and on a
+    /// first install it is the long part, so it is not shown as a download
+    /// stuck somewhere past 50%. Nor is the "downloading, no files" it sends
+    /// for a model already on disk, which arrives between the compiling steps
+    /// and would flick the pill back to a download each time.
+    nonisolated static func phase(for progress: DownloadProgress) -> PreparePhase {
+        switch progress.phase {
+        case .compiling, .downloading(_, totalFiles: 0): return .warming
+        case .listing, .downloading: return .loading(progress.fractionCompleted)
+        }
     }
 
     // MARK: - Fast path

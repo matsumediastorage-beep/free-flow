@@ -80,16 +80,4 @@ enum EffectiveCleanup: Equatable, Sendable {
             return AppleFormatter.isAvailable ? .apple : .basic
         }
     }
-
-    var title: String {
-        switch self {
-        case .claude: return "Claude Haiku"
-        case .apple: return "Apple on-device"
-        case .basic: return "Basic cleanup"
-        case .off: return "Off"
-        }
-    }
-
-    /// True when misheard words actually get fixed.
-    var fixesWords: Bool { self == .claude || self == .apple }
 }

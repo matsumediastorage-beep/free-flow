@@ -35,11 +35,6 @@ struct DictationEntry: Identifiable, Codable, Sendable, Equatable {
         finalText.split(whereSeparator: \.isWhitespace).count
     }
 
-    /// True when the AI cleanup pass actually changed something.
-    var wasCleanedUp: Bool {
-        rawText != finalText
-    }
-
     /// Roughly how long these words would have taken to type, at 40wpm.
     var typingTimeEquivalent: TimeInterval {
         Double(wordCount) / 40.0 * 60.0

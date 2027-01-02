@@ -1,7 +1,7 @@
 #!/bin/bash
-# Packages Flow.app into a drag-to-Applications disk image.
+# Packages Dictate.app into a drag-to-Applications disk image.
 #
-#   ./scripts/package-dmg.sh            # uses the existing build/Flow.app
+#   ./scripts/package-dmg.sh            # uses the existing build/Dictate.app
 #   ./scripts/package-dmg.sh --build    # rebuilds first
 #
 # A DMG rather than a zip because it carries the /Applications symlink, so
@@ -18,10 +18,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 
-APP_NAME="Flow"
+APP_NAME="Dictate"
 BUNDLE="$ROOT/build/$APP_NAME.app"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Resources/Info.plist")"
-DMG="$ROOT/build/FreeFlow-$VERSION.dmg"
+DMG="$ROOT/build/Dictate-$VERSION.dmg"
 STAGING="$(mktemp -d)"
 trap 'rm -rf "$STAGING"' EXIT
 
@@ -41,23 +41,25 @@ ln -s /Applications "$STAGING/Applications"
 # A short read-me visible in the mounted image, because the permission grants
 # are not optional and nobody reads a repo before dragging an icon.
 cat > "$STAGING/READ ME FIRST.txt" <<'EOF'
-Free Flow
-=========
+Dictate
+=======
 
-1. Drag Flow.app onto the Applications folder.
-   Keep it there — macOS ties permissions to the app's location.
+1. If Flow is in your Applications folder, quit it from its menu bar icon, then move it to the Trash.
 
-2. Open it. It will ask for three permissions:
+2. Drag Dictate.app onto the Applications folder.
+   Keep it there — that is where updates are installed.
+
+3. Open it. It will ask for three permissions:
      Accessibility     — pastes text into whatever app you're using
      Input Monitoring  — notices when you hold the dictation key
      Microphone        — hears you
    macOS requires you to grant these by hand. The setup window links
    straight to the right page for each.
 
-3. First launch downloads about 600MB of speech model, once.
+4. First launch downloads about 600MB of speech model, once.
    The menu bar shows progress. After that it works offline.
 
-4. Hold Left Shift, talk, release. Text appears at your cursor.
+5. Hold Left Shift, talk, release. Text appears at your cursor.
    Prefer a different key? Settings -> Dictation key.
 
 Requires an Apple Silicon Mac (M-series) running macOS 14 or later.
@@ -67,7 +69,7 @@ EOF
 echo "==> Building $DMG"
 rm -f "$DMG"
 hdiutil create \
-  -volname "Free Flow" \
+  -volname "Dictate" \
   -srcfolder "$STAGING" \
   -ov -format UDZO \
   "$DMG" > /dev/null

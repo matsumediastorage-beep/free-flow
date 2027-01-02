@@ -1,4 +1,4 @@
-# Free Flow
+# Dictate
 
 Hold **Left Shift**, talk, release. Clean text appears wherever your cursor is —
 Slack, Mail, a code editor, anywhere.
@@ -37,12 +37,15 @@ script creates a self-signed identity once so grants survive rebuilds.
 ./scripts/build-app.sh release --install
 ```
 
-Installs to `/Applications/Flow.app`. Keep it there — macOS also keys
-permissions to the app's path.
+Installs to `/Applications/Dictate.app`. Keep it there — it is where the next
+install looks for the copy to replace. Permissions follow the app's bundle ID
+and signature, not where it sits.
+
+Dictate used to be called Flow: installing it replaces the old app, and your history, words and settings carry over.
 
 ### 3. Grant permissions
 
-Launch Flow and it opens a setup window listing what's missing. Each row has a
+Launch Dictate and it opens a setup window listing what's missing. Each row has a
 button that takes you to the right page in System Settings.
 
 | Permission | Why |
@@ -75,7 +78,7 @@ at login** and you never see it at all.
 | **Left Shift + any key** | Types normally — never triggers |
 | **Double-tap Left Shift** | Hands-free mode; tap again to stop |
 | **Any key while recording** | Cancels |
-| **Menu bar → Dashboard** | History, stats, and settings |
+| **Menu bar → Open Dictate** | History, stats, and settings |
 
 ### Why Left Shift doesn't break your typing
 
@@ -89,9 +92,9 @@ every capital letter. Three rules prevent that:
 
 So `Shift+A` types `A`, a normal capitalized sentence types normally, and a
 deliberate hold starts dictation. This is covered by tests — see
-`Tests/FlowTests/HotkeyStateMachineTests.swift`.
+`Sources/FlowTests/HotkeyStateMachineTests.swift`.
 
-Prefer a different key? Settings → Dictation key. Right Shift, Right Option, and Fn have zero
+Prefer a different key? Settings → Dictation key. Right Option and Fn have zero
 typing conflict.
 
 ---
@@ -113,7 +116,7 @@ It uses three clues to fix a misheard word:
 2. **The text before your cursor**, read through Accessibility (Settings → *Use
    the text around my cursor*). If the email above says "Hi Blair,", a later
    "blare" is obviously Blair. Password fields are never read.
-3. **Your Dictionary** (sidebar → Dictionary). Names, clients and jargon get
+3. **Your Words** (sidebar → Words). Names, clients and jargon get
    mapped onto your spelling whenever something sounds like them.
 
 Two styles: **Light** fixes mistakes and otherwise keeps your exact words;
@@ -127,7 +130,7 @@ Two styles: **Light** fixes mistakes and otherwise keeps your exact words;
 
 The Claude connection is opened while you're still talking, so the network
 handshake never lands in the wait after you release the key. If Claude fails
-fast (offline, bad key) Flow uses Apple's model instead; if it times out it
+fast (offline, bad key) Dictate uses Apple's model instead; if it times out it
 pastes basic cleanup rather than making you wait twice.
 
 Two guarantees baked into the prompt and the code:
@@ -142,8 +145,6 @@ now** runs a deliberately messy sentence through it and shows the result.
 
 ---
 
----
-
 ## Installing it on someone else's Mac
 
 Send them **https://matsumediastorage-beep.github.io/free-flow/** — a page with
@@ -153,17 +154,19 @@ a copy button and one command:
 curl -fsSL https://raw.githubusercontent.com/matsumediastorage-beep/free-flow/main/install.sh | bash
 ```
 
-The installer checks the machine, pulls the latest release, puts `Flow.app` in
-`/Applications`, and launches it. Then macOS asks for the three permissions —
-that part is unavoidable and has to be done by hand.
+The installer checks the machine, pulls the latest release, checks the download
+is intact, puts `Dictate.app` in `/Applications`, and launches it. An existing copy
+is only replaced once the new one is completely in place, so a failed or
+interrupted install leaves the old one working. Then macOS asks for the three
+permissions — that part is unavoidable and has to be done by hand.
 
 ### Why it isn't a double-click
 
-Free Flow is signed with a **self-signed certificate**, not an Apple Developer
+Dictate is signed with a **self-signed certificate**, not an Apple Developer
 ID, and it is **not notarized**. macOS flags anything a browser downloads with
 `com.apple.quarantine`, and Gatekeeper refuses to open a quarantined app Apple
 hasn't notarized — so shipping the `.dmg` by email or Slack gets everyone
-*"Apple could not verify Flow is free of malware"*, and on macOS 15+ the old
+*"Apple could not verify Dictate is free of malware"*, and on macOS 15+ the old
 right-click→Open trick no longer clears it.
 
 `curl` isn't quarantine-aware, so a file they fetch never gets the
@@ -177,18 +180,24 @@ Reasonable for an internal tool, not for public distribution.
 signing, submission to Apple, stapling — and refuses to run without a
 certificate. It needs an [Apple Developer Program](https://developer.apple.com)
 membership ($99/year). Setup steps are at the top of that script. With one,
-`FreeFlow-x.y.z.dmg` opens with a genuine double-click on any Mac, no Terminal.
+`Dictate-x.y.z.dmg` opens with a genuine double-click on any Mac, no Terminal.
 
-The App Store is not an option: Flow uses the Accessibility APIs to paste into
+The App Store is not an option: Dictate uses the Accessibility APIs to paste into
 any app, and those are incompatible with the App Sandbox.
 
 ### Cutting a release
 
 ```bash
-./scripts/build-app.sh release        # build the bundle
+./scripts/release.sh 0.2.0            # test, build, zip, tag, and publish to GitHub
 ./scripts/package-dmg.sh              # optional, for a drag-install image
-./scripts/release.sh 0.2.0            # zip, tag, and publish to GitHub
 ```
+
+Run it from a clean checkout of `main` that matches GitHub's. It stops before
+changing anything if you are on another branch, if any file is uncommitted or
+untracked, if `main` here has commits GitHub doesn't (or the other way round),
+or if the tests fail. The repository is public; the only thing a release adds to
+it is the version number in `Resources/Info.plist`. If it fails before anything
+reached GitHub, it puts the checkout back as it found it, so you can run it again.
 
 ### What every machine needs
 
@@ -196,7 +205,7 @@ any app, and those are incompatible with the App Sandbox.
 |---|---|
 | **Apple Silicon** | M-series only. The model runs on the Neural Engine; there is no Intel build. |
 | **macOS 14+** | Enforced by the installer. |
-| **macOS 26 + Apple Intelligence** | Only for the free on-device cleanup. Below that, Flow falls back to basic local cleanup, or Claude if a key is set. |
+| **macOS 26 + Apple Intelligence** | Only for the free on-device cleanup. Below that, Dictate falls back to basic local cleanup, or Claude if a key is set. |
 | **~600MB disk** | Speech model, downloaded once per machine. |
 | **Three permissions** | Accessibility, Input Monitoring, Microphone. Granted by hand, per machine. |
 
@@ -209,6 +218,7 @@ any app, and those are incompatible with the App Sandbox.
 ./scripts/update.sh check    # build + tests only
 swift build                  # compile
 swift run FlowTests          # run the test suite
+./scripts/test-scripts.sh    # test install.sh and release.sh in throwaway folders
 ./scripts/build-app.sh       # debug bundle in ./build
 ./scripts/build-app.sh release --install
 ```
@@ -256,7 +266,7 @@ older build:
 ./scripts/reset-tcc.sh
 ```
 
-Then remove Flow from System Settings → Privacy & Security → Accessibility with
+Then remove Dictate from System Settings → Privacy & Security → Accessibility with
 the `−` button and re-add it. If this happens on every rebuild, you skipped
 `make-signing-cert.sh`.
 

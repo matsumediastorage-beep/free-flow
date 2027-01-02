@@ -5,7 +5,8 @@ import os
 
 enum DictationState: Equatable, Sendable {
     case idle
-    /// First-run model download, then the CoreML warm-up.
+    /// The speech model is not ready yet: a first-run download, the load from
+    /// disk, the warm-up. A hold is turned away until it is over.
     case preparing(PreparePhase)
     case starting
     case listening
@@ -14,6 +15,16 @@ enum DictationState: Equatable, Sendable {
     case polishing
     case finished(String)
     case failed(String)
+}
+
+/// Where the speech model stands, for the screens that say so. Not the
+/// pill's state: a notice over the pill leaves this as it was.
+enum Readiness: Equatable, Sendable {
+    case ready
+    /// A load is running, or about to.
+    case loading(PreparePhase)
+    /// The last load failed and nothing is loading. A hold tries again.
+    case failed
 }
 
 /// Orchestrates one dictation, start to finish:
@@ -32,6 +43,15 @@ final class DictationController {
     private(set) var level: Float = 0
     private(set) var isHandsFree = false
     private(set) var isEngineReady = false
+    /// True from when a load has run past `slowSetupDelay` until it ends: the
+    /// wait is minutes, not seconds, and the UI says so.
+    private(set) var isSetupSlow = false
+
+    var readiness: Readiness {
+        if isEngineReady { return .ready }
+        if let preparePhase { return .loading(preparePhase) }
+        return modelLoadFailed ? .failed : .loading(.warming)
+    }
 
     /// Lets the overlay show and hide itself without polling.
     var onStateChange: ((DictationState) -> Void)?
@@ -56,17 +76,25 @@ final class DictationController {
     /// Debounces opening the mic; see `schedulePrewarm()`.
     private var prewarmTask: Task<Void, Never>?
 
-    /// The in-flight model load. A dictation that lands before the engine is
-    /// ready awaits this rather than throwing the recording away.
+    /// The model load: running, or finished and kept. Nil before the first
+    /// one and after one that failed.
     private var prepareTask: Task<Void, Never>?
     private var preparePhase: PreparePhase?
+    /// The last load failed, and no other has started since.
+    private var modelLoadFailed = false
+    /// How long a load may run before it counts as the long one. An ordinary
+    /// launch loads in well under this.
+    private let slowSetupDelay: Duration
+    private var slowSetupTask: Task<Void, Never>?
+    /// A hold was turned away during this load, so its end is worth a word.
+    private var keptSomeoneWaiting = false
     private var startTask: Task<Bool, Never>?
     private var processTask: Task<Void, Never>?
     private var feedbackTask: Task<Void, Never>?
     private var session = UUID()
     private var recordingActive = false
     private var processing = false
-    private let insertText: @MainActor (String) -> Void
+    private let insertText: @MainActor (String) -> TextInserter.Outcome
     private let readContext: @Sendable () async -> String?
 
     /// Text before the cursor, read once per dictation as recording starts —
@@ -79,7 +107,10 @@ final class DictationController {
         engine: any TranscriptionEngine,
         formatter: any TextFormatter = LocalFormatter(),
         recorder: any AudioRecording = AudioRecorder(),
-        insertText: @escaping @MainActor (String) -> Void = TextInserter.insert,
+        slowSetupDelay: Duration = .seconds(15),
+        insertText: @escaping @MainActor (String) -> TextInserter.Outcome = {
+            TextInserter.insert($0)
+        },
         readContext: @escaping @Sendable () async -> String? = { await FocusedTextContext.read() }
     ) {
         self.settings = settings
@@ -87,6 +118,7 @@ final class DictationController {
         self.engine = engine
         self.formatter = formatter
         self.recorder = recorder
+        self.slowSetupDelay = slowSetupDelay
         self.insertText = insertText
         self.readContext = readContext
 
@@ -132,24 +164,35 @@ final class DictationController {
         state = .idle
     }
 
+    private static let modelLoadFailedMessage = "Couldn't load the speech model."
+    static let copiedOnlyMessage =
+        "Copied. Press ⌘V to paste. \(AppInfo.name) needs Accessibility access to type for you."
+
     /// Downloads (first run) and loads the speech models.
+    ///
+    /// Called at launch, and again by a hold that finds the last load failed.
     func prepareEngine() {
         guard prepareTask == nil else { return }
-        preparePhase = .loading(0)
-        state = .preparing(.loading(0))
+        modelLoadFailed = false
+        // Not `.loading`: nothing is being downloaded until the engine says
+        // so, and on every launch but the first nothing ever is.
+        preparePhase = .warming
+        // Never over a dictation's own state, whenever this is called.
+        if !recordingActive, !processing { state = .preparing(.warming) }
+        watchForSlowSetup()
         prepareTask = Task { [weak self] in
             guard let self else { return }
             do {
                 try await self.engine.prepare { phase in
                     Task { @MainActor [weak self] in
                         guard let self, self.preparePhase != nil else { return }
-                        self.preparePhase = phase
-                        if case .preparing = self.state { self.state = .preparing(phase) }
+                        self.show(phase)
                     }
                 }
-                self.preparePhase = nil
+                let announce = self.isSetupSlow || self.keptSomeoneWaiting
+                self.endSetup()
                 self.isEngineReady = true
-                if case .preparing = self.state { self.state = .idle }
+                self.settleAfterLoading(announce: announce)
 
                 let load = await self.engine.loadSeconds
                 let warmup = await self.engine.warmupSeconds
@@ -159,14 +202,111 @@ final class DictationController {
                 self.onEngineReady?(load, warmup)
             } catch {
                 self.logger.error("Model load failed: \(error.localizedDescription)")
-                self.preparePhase = nil
+                self.endSetup()
                 self.prepareTask = nil  // A later attempt may retry.
-                if case .preparing = self.state {
-                    self.state = .failed("Couldn't load the speech model.")
-                    self.clearFailureSoon()
+                self.modelLoadFailed = true
+                switch self.state {
+                case .preparing:
+                    self.reportModelLoadFailure()
+                case .failed where !self.recordingActive && !self.processing:
+                    // A notice was covering the loading pill.
+                    self.reportModelLoadFailure()
+                case .idle, .starting, .listening, .transcribing, .polishing, .finished, .failed:
+                    // Stopped, or a dictation, whose own state stays. The
+                    // sidebar and the menu say the load failed either way.
+                    break
                 }
             }
         }
+    }
+
+    private func reportModelLoadFailure() {
+        state = .failed(Self.modelLoadFailedMessage)
+        clearFailureSoon()
+    }
+
+    /// True while the model is loading, and after a load that failed: nothing
+    /// said now could be transcribed for seconds, for minutes, or at all.
+    /// False before the first load is asked for, which the app does at launch.
+    private var turnsHoldsAway: Bool {
+        !isEngineReady && (prepareTask != nil || modelLoadFailed)
+    }
+
+    /// Takes a phase from the engine. Once the load has run long, a phase with
+    /// no percentage is shown as the long load; a download keeps its own.
+    private func show(_ phase: PreparePhase) {
+        let shown: PreparePhase = isSetupSlow && phase == .warming ? .takingLong : phase
+        preparePhase = shown
+        if case .preparing = state { state = .preparing(shown) }
+    }
+
+    private func watchForSlowSetup() {
+        slowSetupTask?.cancel()
+        slowSetupTask = Task { [weak self, slowSetupDelay] in
+            try? await Task.sleep(for: slowSetupDelay)
+            guard !Task.isCancelled, let self, let phase = self.preparePhase else { return }
+            self.isSetupSlow = true
+            self.show(phase)
+        }
+    }
+
+    private func endSetup() {
+        slowSetupTask?.cancel()
+        slowSetupTask = nil
+        preparePhase = nil
+        isSetupSlow = false
+        keptSomeoneWaiting = false
+    }
+
+    /// The pill once a load has worked. Normally nothing. After a long load,
+    /// or one a hold was turned away from, the word that the wait is over.
+    private func settleAfterLoading(announce: Bool) {
+        switch state {
+        case .preparing:
+            // A key that is down right now is about to get its own state.
+            if announce, !recordingActive { showReady() } else { state = .idle }
+        case .failed(let text)
+        where !recordingActive && !processing
+            && [true, false].contains(where: { SetupCopy.stillGettingReady(long: $0) == text }):
+            showReady()  // "Still getting ready" has just stopped being true.
+        case .idle, .starting, .listening, .transcribing, .polishing, .finished, .failed:
+            break  // Stopped, a dictation, or another notice that clears itself.
+        }
+    }
+
+    private func showReady() {
+        state = .finished(SetupCopy.ready(hotkeyName: hotkeyName))
+        feedbackTask?.cancel()
+        let token = session
+        feedbackTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self, self.session == token, case .finished = self.state
+            else { return }
+            self.restoreIdleState()
+        }
+    }
+
+    /// Ends a hold made before the model is ready, and says why.
+    ///
+    /// Such a hold used to be recorded and kept until the model was ready.
+    /// That suits a load of a second or two. When a load took minutes the
+    /// pill then sat on "Transcribing" all that time, which reads as broken,
+    /// and would have typed the words into whatever had the focus by the
+    /// time it finished.
+    private func turnAwayUntilReady() {
+        session = UUID()
+        recordingActive = false
+        prewarmTask?.cancel()
+        monitor.machine.reset()
+        isHandsFree = false
+        recorder.cancel()
+        // The last load failed: no network on a first run, or the model's
+        // drive wasn't attached. Nothing else tries again, so without this
+        // the app stays deaf until it is relaunched.
+        if prepareTask == nil { prepareEngine() }
+        keptSomeoneWaiting = true
+        state = .failed(SetupCopy.stillGettingReady(long: isSetupSlow))
+        clearFailureSoon(after: .seconds(4))
     }
 
     /// Re-reads settings that affect the hotkey.
@@ -190,10 +330,15 @@ final class DictationController {
             session = UUID()
             recordingActive = true
             targetApp = NSWorkspace.shared.frontmostApplication
-            schedulePrewarm()
+            // A hold that will be turned away has no use for the microphone.
+            if !turnsHoldsAway { schedulePrewarm() }
 
         case .startedRecording:
             guard recordingActive, !processing else { return }
+            guard !turnsHoldsAway else {
+                turnAwayUntilReady()
+                return
+            }
             prewarmTask?.cancel()
             state = .starting
             beginGatheringContext()
@@ -318,15 +463,8 @@ final class DictationController {
             let duration = Double(samples.count) / AudioRecorder.sampleRate
             guard !Task.isCancelled, self.session == token else { return }
             do {
-                // Speaking right after launch shouldn't cost you the recording.
-                // The load is normally sub-second, so waiting it out beats
-                // failing — the audio is already captured either way.
-                if await !self.engine.isReady {
-                    self.logger.info("Dictation arrived before the model; waiting for load")
-                    await self.prepareTask?.value
-                    try Task.checkCancellation()
-                }
-
+                // No waiting for a model here: a hold made before it is ready
+                // is turned away as it starts, and never gets this far.
                 let transcript = try await self.engine.transcribe(samples)
                 try Task.checkCancellation()
 
@@ -354,7 +492,7 @@ final class DictationController {
                 let pasted =
                     FocusedTextContext.needsLeadingSpace(before: preceding, inserting: finalText)
                     ? " " + finalText : finalText
-                self.insertText(pasted)
+                let outcome = self.insertText(pasted)
 
                 self.history.add(
                     DictationEntry(
@@ -364,15 +502,25 @@ final class DictationController {
                         appName: appName
                     ))
 
-                self.state = .finished(finalText)
                 self.logger.info(
                     "Transcribed \(transcript.text.count) chars in \(transcript.processingTime, format: .fixed(precision: 3))s"
                 )
 
-                self.feedbackTask = Task { [weak self] in
-                    try? await Task.sleep(for: .milliseconds(900))
-                    guard !Task.isCancelled, let self, self.session == token else { return }
-                    self.restoreIdleState()
+                switch outcome {
+                case .pasted:
+                    self.state = .finished(finalText)
+                    self.feedbackTask = Task { [weak self] in
+                        try? await Task.sleep(for: .milliseconds(900))
+                        guard !Task.isCancelled, let self, self.session == token else { return }
+                        self.restoreIdleState()
+                    }
+                case .copiedOnly:
+                    // Showing the checkmark here would say the text was typed
+                    // when nothing reached the app. It is in History and on
+                    // the clipboard, so say where it went and how to fix it,
+                    // for long enough to read.
+                    self.state = .failed(Self.copiedOnlyMessage)
+                    self.clearFailureSoon(after: .seconds(5))
                 }
 
             } catch is CancellationError {
@@ -414,11 +562,23 @@ final class DictationController {
         NSSound(named: cue.soundName)?.play()
     }
 
-    private func clearFailureSoon() {
+    /// Shows a short message on the pill for five seconds, then puts back what
+    /// was there. Does nothing during a dictation, whose own state matters more.
+    func showNotice(_ message: String) {
+        switch state {
+        case .idle, .preparing:
+            state = .failed(message)
+            clearFailureSoon(after: .seconds(5))
+        case .starting, .listening, .transcribing, .polishing, .finished, .failed:
+            break
+        }
+    }
+
+    private func clearFailureSoon(after delay: Duration = .seconds(2)) {
         feedbackTask?.cancel()
         let token = session
         feedbackTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self, self.session == token, case .failed = self.state else { return }
             self.restoreIdleState()
         }

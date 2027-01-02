@@ -46,8 +46,8 @@ extension TextFormatter {
     func prepare() async {}
 }
 
-/// Rule-based cleanup with no network call. Used when AI cleanup is disabled or
-/// no API key is configured, and as the fallback when the API call fails.
+/// Rule-based cleanup with no model and no network call. The fallback when an
+/// AI pass is unavailable or fails.
 ///
 /// Deliberately conservative: it only fixes things that are unambiguous, because
 /// mangling someone's words is worse than leaving a stray "um" in.

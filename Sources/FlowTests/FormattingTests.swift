@@ -124,6 +124,12 @@ func registerFormattingTests(_ suite: TestSuite) async {
             return
         }
 
+        // The app warms the model at launch and again as recording starts, so
+        // a real dictation never pays the cold start. Without the same here,
+        // this measures the cold start against the latency budget and fails
+        // whenever the model happens to be paged out.
+        await AppleFormatter.warmUp()
+
         let raw = "um so like can you send me the uh the file tomorrow ok"
         let started = Date()
         // PassthroughFormatter as the fallback, so a silent failure shows up as

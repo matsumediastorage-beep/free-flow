@@ -289,5 +289,6 @@ private struct EarlierRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Copy: \(text)")
+        .accessibilityValue(isCopied ? "Copied" : caption)
     }
 }

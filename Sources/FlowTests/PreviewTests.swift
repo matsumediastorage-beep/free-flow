@@ -21,6 +21,37 @@ func registerPreviewTests(_ suite: TestSuite) async {
             "fill colour")
     }
 
+    await suite.test("a view that would like to be taller still draws from the top") {
+        // Text that wraps is very tall at its narrowest, and a window that
+        // follows its content grows to that height.
+        let view = VStack(alignment: .leading, spacing: 0) {
+            Theme.accent.frame(height: 20)
+            Text("A note long enough to need more than one line at this width.")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Theme.windowBase)
+        let rep = ViewRenderer.bitmap(view, size: CGSize(width: 200, height: 100))
+        suite.expect(
+            ViewRenderer.isClose(ViewRenderer.hex(rep, x: 100, y: 10), Palette.accent),
+            "the band at the top")
+        suite.expect(
+            ViewRenderer.isClose(ViewRenderer.hex(rep, x: 100, y: 95), Palette.windowBase),
+            "the background at the bottom")
+    }
+
+    await suite.test("a view smaller than the picture is drawn in its centre") {
+        let rep = ViewRenderer.bitmap(
+            Theme.accent.frame(width: 40, height: 20), size: CGSize(width: 100, height: 60))
+        suite.expect(
+            ViewRenderer.isClose(ViewRenderer.hex(rep, x: 50, y: 30), Palette.accent), "centre")
+        for (x, y) in [(5, 5), (95, 5), (5, 55), (95, 55)] {
+            suite.expect(
+                !ViewRenderer.isClose(ViewRenderer.hex(rep, x: x, y: y), Palette.accent),
+                "nothing at \(x), \(y)")
+        }
+    }
+
     await suite.test("a view that does not force dark draws differently in a Light process") {
         let size = CGSize(width: 200, height: 40)
         let field = TextField("", text: .constant("word"))

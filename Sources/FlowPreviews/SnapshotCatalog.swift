@@ -35,9 +35,7 @@ private struct ComponentSheet: View {
             settings
         }
         .padding(20)
-        // A fixed size, because the off-screen window resizes to fit its content:
-        // text that wraps would otherwise make it far taller than the picture.
-        .frame(width: 600, height: 400, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.windowBase)
     }
 

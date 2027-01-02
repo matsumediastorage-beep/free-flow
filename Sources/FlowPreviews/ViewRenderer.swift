@@ -26,6 +26,8 @@ enum ViewRenderer {
             contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
             backing: .buffered, defer: false)
         let host = NSHostingView(rootView: view)
+        // Or the window resizes to what the view would like, not what was asked for.
+        host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
         window.contentView = host
         host.layoutSubtreeIfNeeded()

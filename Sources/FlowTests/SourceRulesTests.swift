@@ -46,6 +46,14 @@ import Foundation
         suite.expectEqual(naming("\"Hide changes\""), ["Components.swift"])
         suite.expectEqual(naming("FixesButton("), ["HistoryContent.swift", "HomeContent.swift"])
     }
+    await suite.test("the note about a missing on-device model reads right after every reason") {
+        suite.expectEqual(SettingsContent.fallbackDetail(reason: "This Mac doesn't support Apple Intelligence."),
+            "This Mac doesn't support Apple Intelligence. For now, Dictate falls back to basic local cleanup.")
+        // The picture of it uses a reason the app really gives.
+        let catalog = read(kit.deletingLastPathComponent().appendingPathComponent("FlowPreviews/SnapshotCatalog.swift"))
+        let sample = catalog.firstMatch(of: /unavailableReason: (".+?")/).map { String($0.1) } ?? "none"
+        suite.expect(read(kit.appendingPathComponent("Formatting/AppleFormatter.swift")).contains("return \(sample)"), sample)
+    }
     await suite.test("clearing history asks first") {
         suite.expectEqual(ClearHistoryWording.open, "Clear history…")
         suite.expectEqual(ClearHistoryWording.title, "Clear history?")

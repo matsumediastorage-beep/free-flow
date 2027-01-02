@@ -44,7 +44,7 @@ enum SnapshotCatalog {
                 "settings-on-device", .onDevice, cleanup: SampleData.cleanupStatus, icon: icon),
             settings(
                 "settings-on-device-unavailable", .onDevice,
-                unavailableReason: "Apple Intelligence is turned off on this Mac.", icon: icon),
+                unavailableReason: "Apple Intelligence is switched off. Turn it on in System Settings.", icon: icon),
             settings("settings-claude-no-key", .claude, icon: icon),
             settings(
                 "settings-min", .onDevice, cleanup: SampleData.cleanupStatus, icon: icon,

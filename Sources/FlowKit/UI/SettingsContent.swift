@@ -169,7 +169,7 @@ struct SettingsContent: View {
             Callout(
                 symbol: "exclamationmark.triangle", tone: .warning,
                 title: "The on-device model isn't available.",
-                detail: "\(reason) Until it is, \(AppInfo.name) falls back to basic local cleanup."
+                detail: Self.fallbackDetail(reason: reason)
             ) {
                 Button("Open Apple Intelligence settings", action: onOpenAppleIntelligence)
                     .buttonStyle(SecondaryButtonStyle())
@@ -316,6 +316,10 @@ struct SettingsContent: View {
     }
 
     // MARK: - Wording
+
+    static func fallbackDetail(reason: String) -> String {
+        "\(reason) For now, \(AppInfo.name) falls back to basic local cleanup."
+    }
 
     private func seconds(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(2)).locale(locale)) + "s"

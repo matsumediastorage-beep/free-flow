@@ -77,6 +77,12 @@ private final class FakeLoginItem: LoginItem {
         model.turnOnLaunchAtLogin()
         suite.expectEqual(failed(), [])
     }
+    await suite.test("the stored note state is read back at the next launch") {
+        let defaults = UserDefaults(suiteName: "FlowTests.\(UUID())")!
+        suite.expectEqual(Settings(defaults: defaults).renameNote, nil)
+        defaults.register(defaults: ["renameNote": "pending"])
+        suite.expectEqual(Settings(defaults: defaults).renameNote, "pending")
+    }
     await suite.test("the note says what changed") {
         suite.expectEqual(RenameNote.text, "Flow is now Dictate. Your history, words and settings came with you. If Flow was in your Dock, drag Dictate there instead.")
     }

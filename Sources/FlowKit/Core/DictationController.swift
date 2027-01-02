@@ -171,12 +171,22 @@ final class DictationController {
                 self.logger.error("Model load failed: \(error.localizedDescription)")
                 self.preparePhase = nil
                 self.prepareTask = nil  // A later attempt may retry.
-                if case .preparing = self.state {
-                    self.state = .failed(Self.modelLoadFailedMessage)
-                    self.clearFailureSoon()
+                switch self.state {
+                case .preparing:
+                    self.reportModelLoadFailure()
+                case .failed where !self.recordingActive && !self.processing:
+                    // A notice was covering the loading pill.
+                    self.reportModelLoadFailure()
+                case .idle, .starting, .listening, .transcribing, .polishing, .finished, .failed:
+                    break  // Stopped, or a dictation, which reports it itself.
                 }
             }
         }
+    }
+
+    private func reportModelLoadFailure() {
+        state = .failed(Self.modelLoadFailedMessage)
+        clearFailureSoon()
     }
 
     /// Re-reads settings that affect the hotkey.
@@ -341,8 +351,7 @@ final class DictationController {
                     await self.prepareTask?.value
                     try Task.checkCancellation()
                     guard await self.engine.isReady else {
-                        self.state = .failed(Self.modelLoadFailedMessage)
-                        self.clearFailureSoon()
+                        self.reportModelLoadFailure()
                         return
                     }
                 }

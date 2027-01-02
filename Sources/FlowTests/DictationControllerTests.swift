@@ -301,6 +301,33 @@ func registerDictationTests(_ suite: TestSuite) async {
         suite.expectEqual(busy.state, during)
     }
 
+    await suite.test("a model load that fails under a notice is still reported") {
+        let engine = TestEngine()
+        let c = makeController(SlowRecorder(), engine)
+        await engine.failLoads(1)
+        c.prepareEngine()
+        c.showNotice("x")  // before the load has run at all
+        suite.expectEqual(c.state, .failed("x"))
+        suite.expect(
+            await eventually { c.state == .failed("Couldn't load the speech model.") }, "still \(c.state)")
+        c.stop()
+    }
+
+    await suite.test("a model load that fails does not interrupt a recording") {
+        let recorder = SlowRecorder(), engine = TestEngine()
+        let c = makeController(recorder, engine)
+        c.handle(.armed); c.handle(.startedRecording)
+        suite.expect(await eventually { recorder.starts == 1 })
+        recorder.completeStart()
+        suite.expect(await eventually { c.state == .listening })
+        await engine.failLoads(1)
+        c.prepareEngine()
+        suite.expect(await eventually { await engine.loadAttempts == 1 })
+        try? await Task.sleep(for: .milliseconds(20))
+        suite.expectEqual(c.state, .listening)
+        c.stop()
+    }
+
     await suite.test("stop while waiting for model cannot paste or transcribe later") {
         let recorder = SlowRecorder(), engine = TestEngine()
         let c = makeController(recorder, engine)

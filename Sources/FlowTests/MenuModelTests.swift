@@ -42,7 +42,7 @@ import Foundation
     await suite.test("the menu explains a load that is taking long, and never invites a hold that cannot record") {
         let long = model([], readiness: .loading(.takingLong))
         suite.expectEqual(Array(long.items.prefix(4)), [.note("Getting the speech model ready…"),
-            .note("A new version takes a few minutes, once."), .note("Keep Dictate open."), .separator])
+            .note("This can take a few minutes."), .note("Keep Dictate open."), .separator])
         // Whatever the pill is showing at the time: the menu is told of the
         // load itself, so a notice over the pill cannot bring the invitation back.
         for phase in [PreparePhase.loading(0.4), .warming, .takingLong] {

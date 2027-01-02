@@ -445,7 +445,7 @@ func registerDictationTests(_ suite: TestSuite) async {
         c.handle(.armed); c.handle(.startedRecording)
         suite.expectEqual(
             c.state,
-            .failed("Still getting ready. The first launch of a new version takes a few minutes."))
+            .failed("Still getting ready. This can take a few minutes."))
         suite.expectEqual(recorder.starts, 0)
         // When that notice goes, the explanation is back. It stays four seconds.
         for _ in 0..<120 where c.state != .preparing(.takingLong) {
@@ -504,7 +504,7 @@ func registerDictationTests(_ suite: TestSuite) async {
         c.handle(.armed); c.handle(.startedRecording)
         suite.expectEqual(
             c.state,
-            .failed("Still getting ready. The first launch of a new version takes a few minutes."))
+            .failed("Still getting ready. This can take a few minutes."))
         suite.expectEqual(recorder.starts, 0)
         suite.expectEqual(await engine.loadAttempts, 2, "one retry, not one for each hold")
         c.stop()

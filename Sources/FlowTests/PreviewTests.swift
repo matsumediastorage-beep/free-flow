@@ -526,7 +526,7 @@ func registerPreviewTests(_ suite: TestSuite) async {
         suite.expectEqual(sidebar.statusTitle, "Getting ready…")
         suite.expectEqual(
             sidebar.statusDetail,
-            "The first launch of a new version takes a few minutes. Keep Dictate open.")
+            "This can take a few minutes. Keep Dictate open.")
         // Nothing is loading, so nothing will turn to Ready by waiting.
         sidebar.readiness = .failed
         suite.expectEqual(sidebar.statusTitle, "Not ready")

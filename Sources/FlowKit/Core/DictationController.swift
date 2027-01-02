@@ -289,10 +289,10 @@ final class DictationController {
     /// Ends a hold made before the model is ready, and says why.
     ///
     /// Such a hold used to be recorded and kept until the model was ready.
-    /// That suits a load of a second or two. On the first launch of a new
-    /// build the pill then sat on "Transcribing" for minutes, which reads as
-    /// broken, and would have typed the words into whatever had the focus by
-    /// the time it finished.
+    /// That suits a load of a second or two. When a load took minutes the
+    /// pill then sat on "Transcribing" all that time, which reads as broken,
+    /// and would have typed the words into whatever had the focus by the
+    /// time it finished.
     private func turnAwayUntilReady() {
         session = UUID()
         recordingActive = false

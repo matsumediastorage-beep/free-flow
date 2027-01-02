@@ -22,9 +22,8 @@ enum PreparePhase: Equatable, Sendable {
     /// compiling them, and the throwaway inference that makes CoreML
     /// specialise the graph for the Neural Engine. Seconds, normally.
     case warming
-    /// The same work, once it has gone on long enough that it is the long
-    /// load: the first launch of a new build, which takes minutes. Never
-    /// reported by an engine. `DictationController` shows it in place of
+    /// The same work, once it has gone on long enough that it is the rare
+    /// long load, which takes minutes. Never reported by an engine. `DictationController` shows it in place of
     /// `warming` once a load has run past its `slowSetupDelay`.
     case takingLong
 }

@@ -45,7 +45,7 @@ func registerPillTests(_ suite: TestSuite) async {
     }
 
     await suite.test("what the pill says about a wait is one thought, said the same way everywhere") {
-        let reason = "The first launch of a new version takes a few minutes."
+        let reason = "This can take a few minutes."
         suite.expectEqual(SetupCopy.reason, reason)
         suite.expectEqual(SetupCopy.pill, "Getting ready. \(reason) Keep Dictate open.")
         suite.expectEqual(SetupCopy.stillGettingReady(long: true), "Still getting ready. \(reason)")

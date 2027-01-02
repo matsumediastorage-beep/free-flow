@@ -3,21 +3,22 @@ import Foundation
 /// The words for the wait before the speech model is ready, in one place so
 /// the pill, the sidebar and the menu say the same thing.
 ///
-/// The long wait is real. The first time a new build opens, loading the model
-/// took about two and a half minutes in testing on Apple silicon; every launch
-/// after it took seconds. Quitting part-way meant the next launch waited all
-/// over again. Someone who has just installed or updated has no way to know
-/// any of that, so the app has to say it: what is happening, that it ends, and
-/// not to quit.
+/// The long wait is real, and rare. In testing on Apple silicon one launch
+/// took about two and a half minutes to load the model: the first after the
+/// app was installed under a new name. Launches after it took seconds, and so
+/// did the first launch of a later build put in the same place. Quitting
+/// part-way meant the next launch waited all over again. What sets the long
+/// one off was not pinned down, so the words give no reason they cannot keep:
+/// they say what is happening, that it can take minutes, and not to quit.
 enum SetupCopy {
-    static let reason = "The first launch of a new version takes a few minutes."
+    static let reason = "This can take a few minutes."
     static let keepOpen = "Keep \(AppInfo.name) open."
 
     /// On the pill, for as long as a long load runs.
     static let pill = "Getting ready. \(reason) \(keepOpen)"
 
     /// In the menu bar's menu, whose lines have to stay short.
-    static let menu = ["A new version takes a few minutes, once.", keepOpen]
+    static let menu = [reason, keepOpen]
 
     /// The answer to a hold that came before the model was ready.
     ///

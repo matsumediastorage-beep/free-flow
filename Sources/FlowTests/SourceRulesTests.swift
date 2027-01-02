@@ -54,6 +54,11 @@ import Foundation
         let sample = catalog.firstMatch(of: /unavailableReason: (".+?")/).map { String($0.1) } ?? "none"
         suite.expect(read(kit.appendingPathComponent("Formatting/AppleFormatter.swift")).contains("return \(sample)"), sample)
     }
+    await suite.test("the key box is called API key, not by its hint") {
+        let text = read(kit.appendingPathComponent("UI/SettingsContent.swift"))
+        let box = text.firstMatch(of: /InputField\([^)]*\)/).map { String($0.0) } ?? "no box"
+        suite.expect(box.contains("\"sk-ant-…\"") && box.contains("accessibilityLabel: \"API key\""), box)
+    }
     await suite.test("clearing history asks first") {
         suite.expectEqual(ClearHistoryWording.open, "Clear history…")
         suite.expectEqual(ClearHistoryWording.title, "Clear history?")

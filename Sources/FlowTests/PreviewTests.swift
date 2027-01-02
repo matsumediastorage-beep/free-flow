@@ -230,6 +230,14 @@ func registerPreviewTests(_ suite: TestSuite) async {
             "the hint is still there behind the composed text")
     }
 
+    await suite.test("a text box tells VoiceOver its hint, or the label it is given instead") {
+        // The field's own spoken label can't be read off screen, so this reads
+        // what it is given.
+        suite.expectEqual(InputField("sk-ant-…", text: .constant("")).spokenLabel, "sk-ant-…")
+        suite.expectEqual(
+            InputField("sk-ant-…", text: .constant(""), accessibilityLabel: "API key").spokenLabel, "API key")
+    }
+
     await suite.test("struck-out words draw in the palette's quiet grey") {
         // Large enough that the middle of a letter is the colour itself.
         let words = DiffText(raw: "HHH", final: "")

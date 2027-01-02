@@ -184,9 +184,12 @@ struct SettingsContent: View {
     @ViewBuilder
     private var claudeKey: some View {
         SettingsRow("API key") {
-            InputField("sk-ant-…", text: $apiKey, isSecure: true, onSubmit: onSaveKey)
-                .frame(minWidth: 200, maxWidth: 320)
-                .onChange(of: apiKey) { _, _ in onSaveKey() }
+            InputField(
+                "sk-ant-…", text: $apiKey, isSecure: true, accessibilityLabel: "API key",
+                onSubmit: onSaveKey
+            )
+            .frame(minWidth: 200, maxWidth: 320)
+            .onChange(of: apiKey) { _, _ in onSaveKey() }
         }
         // What is in the box, which is saved as it is typed.
         if apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

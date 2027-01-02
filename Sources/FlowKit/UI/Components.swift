@@ -170,6 +170,8 @@ struct InputField: View {
     @Binding private var text: String
     private let symbol: String?
     private let isSecure: Bool
+    /// What VoiceOver calls the field.
+    let spokenLabel: String
     private let onSubmit: () -> Void
 
     @FocusState private var isFocused: Bool
@@ -178,15 +180,18 @@ struct InputField: View {
     @State private var isComposing = false
 
     /// `isSecure` shows dots for what is typed. `onSubmit` runs when Return is
-    /// pressed.
+    /// pressed. VoiceOver says the prompt, unless it is given an
+    /// `accessibilityLabel` to say instead.
     init(
         _ prompt: String, text: Binding<String>, symbol: String? = nil, isSecure: Bool = false,
+        accessibilityLabel: String? = nil,
         onSubmit: @escaping () -> Void = {}
     ) {
         self.prompt = prompt
         self._text = text
         self.symbol = symbol
         self.isSecure = isSecure
+        self.spokenLabel = accessibilityLabel ?? prompt
         self.onSubmit = onSubmit
     }
 
@@ -206,7 +211,7 @@ struct InputField: View {
                 .foregroundStyle(Theme.textPrimary)
                 .focused($isFocused)
                 .onSubmit(onSubmit)
-                .accessibilityLabel(prompt)
+                .accessibilityLabel(spokenLabel)
                 .background(alignment: .leading) { hint }
         }
         .padding(.horizontal, 10)

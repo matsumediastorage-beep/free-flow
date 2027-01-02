@@ -12,6 +12,7 @@
 #               app (FREE_FLOW_NO_LAUNCH), and gets its "download" from a
 #               stand-in `curl` that serves a tiny fake app. No network, and
 #               no message is sent to any real app: `osascript` is a stand-in.
+#               `open`, `pkill` and `killall` are too, for every script here.
 #   release.sh  runs inside a scratch git repository whose "origin" is another
 #               temp folder, with stand-ins for `swift`, `gh` and `security`.
 #               Nothing is built for real, nothing is signed with a real
@@ -33,14 +34,19 @@ grep -q 'APP="${FREE_FLOW_APP:-' "$ROOT/install.sh" || {
   exit 2
 }
 
-# folder_override_ok <script>: true when every line of code in it that names
-# /Applications does so through the folder override, so a test can point the
-# script at a throwaway folder instead.
+# folder_override_ok <script>: true when the only way its code (comment lines
+# aside) reaches /Applications is the folder override, so a test can point the
+# script at a throwaway folder instead. Letter case is ignored, because
+# /applications is the same folder on a normal Mac disk. The script may not
+# set or unset the override either: that would undo what the test asked for.
 folder_override_ok() {
-  local override='${FREE_FLOW_APPS_DIR:-/Applications}' code
+  local override='${FREE_FLOW_APPS_DIR:-/Applications}' code rest
   code="$(grep -v '^[[:space:]]*#' "$1")"
   [[ "$code" == *"$override"* ]] || return 1
-  [[ "${code//"$override"/}" != */Applications* ]]
+  [[ "$code" != *FREE_FLOW_APPS_DIR=* ]] || return 1
+  ! grep -qE 'unset[[:space:]]([^;&|]*[[:space:]])?FREE_FLOW_APPS_DIR' <<< "$code" || return 1
+  rest="$(tr '[:upper:]' '[:lower:]' <<< "${code//"$override"/}")"
+  [[ "$rest" != */applications* && "$rest" != *applications/* ]]
 }
 for script in scripts/build-app.sh; do
   folder_override_ok "$ROOT/$script" || {
@@ -58,7 +64,8 @@ if [[ -z "$WORK" || ! -d "$WORK" || "$WORK" != /*/* ]]; then
   exit 2
 fi
 # Anything still running out of the temp folder is one of the fake apps below.
-trap 'pkill -f "^$WORK/" 2>/dev/null; chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
+# By full path, so this is always the real pkill and never the stand-in below.
+trap '/usr/bin/pkill -f "^$WORK/" 2>/dev/null; chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 
 # The scratch repositories must not pick up this Mac's git setup (a signing
 # key, hooks), or be pointed at a real repository by the environment.
@@ -175,6 +182,20 @@ exit 1
 EOF
 chmod +x "$BIN/curl" "$BIN/sudo" "$BIN/osascript"
 
+# open, pkill, killall: no script under test has any business starting or
+# stopping a program, least of all the copy installed on this Mac. These write
+# down the attempt and do nothing; the last check is that nobody tried.
+BLOCKED_CALLS="$WORK/blocked-calls.log"
+: > "$BLOCKED_CALLS"
+for tool in open pkill killall; do
+  cat > "$BIN/$tool" <<EOF
+#!/bin/bash
+echo "$tool \$*" >> "$BLOCKED_CALLS"
+exit 0
+EOF
+  chmod +x "$BIN/$tool"
+done
+
 # A second tool folder whose `cp` dies halfway through copying an app (the
 # only folder copy the installer makes), the way a full disk or a yanked drive
 # would. Every other copy goes through untouched.
@@ -246,8 +267,26 @@ fresh_dest() {  # fresh_dest <name> [with-old]
   echo "$dest"
 }
 
+# --- The folder guard ---------------------------------------------------------
+
+echo "the folder guard"
+
+# guard_sample <line>: a script that installs through the override, as it
+# should, plus one more line. Only ever read by the guard, never run.
+guard_sample() {
+  printf '%s\n' '#!/bin/bash' '# Installs into /Applications.' \
+    'APPS_DIR="${FREE_FLOW_APPS_DIR:-/Applications}"' "$1" > "$WORK/guard-sample.sh"
+  echo "$WORK/guard-sample.sh"
+}
+check "a script that uses only the folder override is accepted" folder_override_ok "$(guard_sample 'rm -rf "$APPS_DIR/Flow.app"')"
+check "  and /Applications beside the override is refused"      not folder_override_ok "$(guard_sample 'rm -rf "/Applications/Flow.app"')"
+check "  and so is /applications in lower case"                 not folder_override_ok "$(guard_sample 'rm -rf "/applications/Flow.app"')"
+check "  and so is Applications/ with no leading slash"         not folder_override_ok "$(guard_sample 'cd / && rm -rf Applications/Flow.app')"
+check "  and so is unsetting the override"                      not folder_override_ok "$(guard_sample 'unset FREE_FLOW_APPS_DIR')"
+
 # --- install.sh ---------------------------------------------------------------
 
+echo ""
 echo "install.sh"
 
 DEST="$(fresh_dest first)"
@@ -527,6 +566,11 @@ APPS="$WORK/apps-own"; mkdir -p "$APPS"; make_app "$APPS" com.matsumedia.flow ol
 ( cd "$SANDBOX" && FREE_FLOW_APPS_DIR="$APPS" PATH="$BIN:$PATH" ./scripts/build-app.sh release --install ) > "$LOG" 2>&1
 check "--install puts Dictate.app in the apps folder"   test -d "$APPS/Dictate.app"
 check "  and removes the old Flow.app that is this app" not test -e "$APPS/Flow.app"
+touch "$APPS/Dictate.app/Contents/from-the-last-install"
+( cd "$SANDBOX" && FREE_FLOW_APPS_DIR="$APPS" PATH="$BIN:$PATH" ./scripts/build-app.sh release --install ) > "$LOG" 2>&1; STATUS=$?
+check "--install over our own Dictate.app succeeds"     is_eq "$STATUS" 0
+check "  and it is the only app in the folder"          is_eq "$(ls "$APPS")" Dictate.app
+check "  and nothing of the last copy is left in it"    not test -e "$APPS/Dictate.app/Contents/from-the-last-install"
 APPS="$WORK/apps-other"; mkdir -p "$APPS"; make_app "$APPS" com.example.something-else other-old
 ( cd "$SANDBOX" && FREE_FLOW_APPS_DIR="$APPS" PATH="$BIN:$PATH" ./scripts/build-app.sh release --install ) > "$LOG" 2>&1
 check "  and leaves an unrelated Flow.app alone"        is_eq "$(marker_of "$APPS") $(test -d "$APPS/Dictate.app"; echo $?)" "other-old 0"
@@ -534,6 +578,7 @@ APPS="$WORK/apps-theirs"; mkdir -p "$APPS"; make_app "$APPS" com.example.somethi
 ( cd "$SANDBOX" && FREE_FLOW_APPS_DIR="$APPS" PATH="$BIN:$PATH" ./scripts/build-app.sh release --install ) > "$LOG" 2>&1; STATUS=$?
 check "  and refuses to replace another product's Dictate.app" not is_eq "$STATUS" 0
 check "  which is left untouched"                       is_eq "$(marker_of "$APPS" Dictate)" theirs
+check "  and the reason given is the different app"     grep -q "A different app is already at" "$LOG"
 
 check "update.sh quits the app by its ID"        grep -q 'application id "com.matsumedia.flow"' "$ROOT/scripts/update.sh"
 check "  and opens Dictate.app"                  grep -q "open /Applications/Dictate.app" "$ROOT/scripts/update.sh"
@@ -541,6 +586,11 @@ check "  and no longer names Flow.app"           not grep -q "Flow\.app" "$ROOT/
 check "notarize.sh uses the Dictate disk image"  grep -qF 'Dictate-$VERSION.dmg' "$ROOT/scripts/notarize.sh"
 check "reset-tcc.sh tells people about Dictate"  is_eq "$(grep -c '^echo.*Flow' "$ROOT/scripts/reset-tcc.sh")" 0
 check "no script names the old archive"          not grep -rq "FreeFlow-" "$ROOT/scripts" --include="*.sh" --exclude="test-scripts.sh"
+
+# --- Nothing real was started or stopped ---------------------------------------
+
+echo ""
+check "no script under test tried to open or stop a program" not test -s "$BLOCKED_CALLS"
 
 # --- Summary -------------------------------------------------------------------
 

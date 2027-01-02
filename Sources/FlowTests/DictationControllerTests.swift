@@ -278,6 +278,29 @@ func registerDictationTests(_ suite: TestSuite) async {
         c.stop()
     }
 
+    await suite.test("a notice shows on the pill when idle or loading, and not over a dictation") {
+        let c = makeController(SlowRecorder(), TestEngine())
+        c.showNotice(DictationController.copiedOnlyMessage)
+        suite.expectEqual(
+            c.state,
+            .failed("Copied. Press ⌘V to paste. Dictate needs Accessibility access to type for you."))
+
+        let loading = makeController(SlowRecorder(), TestEngine())
+        loading.prepareEngine()  // the first seconds after launch
+        suite.expectEqual(loading.state, .preparing(.loading(0)))
+        loading.showNotice("x")
+        suite.expectEqual(loading.state, .failed("x"))
+
+        let engine = TestEngine()
+        await engine.setReady()
+        let busy = makeController(SlowRecorder(), engine)
+        busy.handle(.armed); busy.handle(.startedRecording)
+        let during = busy.state
+        suite.expect(during != .idle, "a dictation is under way")
+        busy.showNotice("x")
+        suite.expectEqual(busy.state, during)
+    }
+
     await suite.test("stop while waiting for model cannot paste or transcribe later") {
         let recorder = SlowRecorder(), engine = TestEngine()
         let c = makeController(recorder, engine)

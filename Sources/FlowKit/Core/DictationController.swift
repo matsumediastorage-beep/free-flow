@@ -135,8 +135,8 @@ final class DictationController {
     }
 
     private static let modelLoadFailedMessage = "Couldn't load the speech model."
-    private static let copiedOnlyMessage =
-        "Copied. Press ⌘V to paste. Free Flow needs Accessibility access to type for you."
+    static let copiedOnlyMessage =
+        "Copied. Press ⌘V to paste. \(AppInfo.name) needs Accessibility access to type for you."
 
     /// Downloads (first run) and loads the speech models.
     ///
@@ -442,6 +442,18 @@ final class DictationController {
     private func play(_ cue: Cue) {
         guard settings.playSounds else { return }
         NSSound(named: cue.soundName)?.play()
+    }
+
+    /// Shows a short message on the pill for five seconds, then puts back what
+    /// was there. Does nothing during a dictation, whose own state matters more.
+    func showNotice(_ message: String) {
+        switch state {
+        case .idle, .preparing:
+            state = .failed(message)
+            clearFailureSoon(after: .seconds(5))
+        case .starting, .listening, .transcribing, .polishing, .finished, .failed:
+            break
+        }
     }
 
     private func clearFailureSoon(after delay: Duration = .seconds(2)) {

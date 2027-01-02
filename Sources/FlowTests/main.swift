@@ -27,6 +27,9 @@ await registerThemeTests(suite)
 print("\nHome")
 await registerHomeModelTests(suite)
 
+print("\nCopy and paste")
+await registerEntryActionsTests(suite)
+
 if !skipRendering {
     print("\nPictures")
     await registerPreviewTests(suite)

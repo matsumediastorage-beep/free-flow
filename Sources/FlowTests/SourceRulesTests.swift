@@ -35,6 +35,15 @@ import Foundation
             for word in banned { suite.expect(!text.contains(word), "\(name).swift names \(word)") }
         }
     }
+    await suite.test("the fixes control is one button, worded once") {
+        suite.expectEqual(FixesButton.title(count: 1, isShowing: false), "1 fix")
+        suite.expectEqual(FixesButton.title(count: 2, isShowing: false), "2 fixes")
+        suite.expectEqual(FixesButton.title(count: 2, isShowing: true), "Hide changes")
+        let files = swiftFiles(kit).map { (name: $0.lastPathComponent, text: read($0)) }.sorted { $0.name < $1.name }
+        func naming(_ text: String) -> [String] { files.filter { $0.text.contains(text) }.map(\.name) }
+        suite.expectEqual(naming("\"Hide changes\""), ["Components.swift"])
+        suite.expectEqual(naming("FixesButton("), ["HistoryContent.swift", "HomeContent.swift"])
+    }
     await suite.test("clearing history asks first") {
         suite.expectEqual(ClearHistoryWording.open, "Clear history…")
         suite.expectEqual(ClearHistoryWording.title, "Clear history?")

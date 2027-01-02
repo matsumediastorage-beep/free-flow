@@ -141,6 +141,27 @@ struct IconButton: View {
     }
 }
 
+/// Shows or hides what the cleanup changed in a dictation.
+struct FixesButton: View {
+    private let count: Int
+    @Binding private var isShowing: Bool
+
+    init(count: Int, isShowing: Binding<Bool>) {
+        self.count = count
+        self._isShowing = isShowing
+    }
+
+    static func title(count: Int, isShowing: Bool) -> String {
+        if isShowing { return "Hide changes" }
+        return "\(count) \(count == 1 ? "fix" : "fixes")"
+    }
+
+    var body: some View {
+        Button(Self.title(count: count, isShowing: isShowing)) { isShowing.toggle() }
+            .buttonStyle(QuietButtonStyle())
+    }
+}
+
 // MARK: - Text box
 
 /// A one-line text box, with a symbol in front if it is given one.

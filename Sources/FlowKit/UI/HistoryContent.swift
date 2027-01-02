@@ -186,18 +186,8 @@ struct HistoryRow: View {
             Text("·")
             Text(Self.words(entry.wordCount))
             if fixes > 0 {
-                Button {
-                    withAnimation(.snappy(duration: 0.2)) { showsChanges.toggle() }
-                } label: {
-                    Label {
-                        Text(showsChanges ? "Hide changes" : "\(fixes) \(fixes == 1 ? "fix" : "fixes")")
-                    } icon: {
-                        Image(systemName: "sparkles").font(Theme.symbol(11.5))
-                    }
-                    // The style's own size is for a link on its own line.
-                    .font(Theme.ui(11.5))
-                }
-                .buttonStyle(QuietButtonStyle())
+                FixesButton(
+                    count: fixes, isShowing: $showsChanges.animation(.snappy(duration: 0.2)))
             }
         }
         .font(Theme.ui(11.5))

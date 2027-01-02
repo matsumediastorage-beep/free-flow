@@ -194,9 +194,7 @@ private struct LatestCard: View {
                     Button(isExpanded ? "Show less" : "Show all") { isExpanded.toggle() }
                 }
                 if fixes > 0 {
-                    Button(showsChanges ? "Hide changes" : "\(fixes) \(fixes == 1 ? "fix" : "fixes")") {
-                        showsChanges.toggle()
-                    }
+                    FixesButton(count: fixes, isShowing: $showsChanges)
                 }
             }
             .buttonStyle(QuietButtonStyle())

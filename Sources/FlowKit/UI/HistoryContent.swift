@@ -126,7 +126,8 @@ struct HistoryRow: View {
     @State private var showsChanges = false
     @FocusState private var focusedButton: RowButton?
 
-    private enum RowButton { case pin, paste, delete, copy }
+    /// In the order they stand in the row.
+    enum RowButton: CaseIterable { case pin, paste, delete, copy }
 
     /// `isHovering` is whether the pointer starts out over the row, so that a
     /// test can compare the two.
@@ -210,33 +211,48 @@ struct HistoryRow: View {
     /// All four always have their place, so nothing moves when they show.
     private var buttons: some View {
         HStack(spacing: 2) {
-            IconButton(
-                systemName: entry.isPinned ? "pin.fill" : "pin",
-                help: entry.isPinned ? "Unpin" : "Pin",
-                isActive: entry.isPinned,
-                action: onTogglePin
-            )
-            .focused($focusedButton, equals: .pin)
-            .opacity(entry.isPinned ? 1 : hoverOpacity)
-            IconButton(systemName: "text.insert", help: "Paste into last app", action: onPaste)
-                .focused($focusedButton, equals: .paste)
-                .opacity(hoverOpacity)
-            IconButton(systemName: "trash", help: "Delete", isDestructive: true, action: onDelete)
-                .focused($focusedButton, equals: .delete)
-                .opacity(hoverOpacity)
-            IconButton(
-                systemName: isCopied ? "checkmark" : "doc.on.doc",
-                help: "Copy",
-                isActive: isCopied,
-                action: onCopy
-            )
-            .focused($focusedButton, equals: .copy)
+            place(
+                .pin,
+                IconButton(
+                    systemName: entry.isPinned ? "pin.fill" : "pin",
+                    help: entry.isPinned ? "Unpin" : "Pin",
+                    isActive: entry.isPinned,
+                    action: onTogglePin))
+            place(.paste, IconButton(systemName: "text.insert", help: "Paste into last app", action: onPaste))
+            place(.delete, IconButton(systemName: "trash", help: "Delete", isDestructive: true, action: onDelete))
+            place(
+                .copy,
+                IconButton(
+                    systemName: isCopied ? "checkmark" : "doc.on.doc",
+                    help: "Copy",
+                    isActive: isCopied,
+                    action: onCopy))
         }
     }
 
-    /// Shown under the pointer, or once the keyboard is on any of the buttons.
-    /// Never quite 0, which would also take a button away from VoiceOver.
-    private var hoverOpacity: Double {
-        isHovering || focusedButton != nil ? 1 : 0.001
+    /// Shows a button and lets it take clicks, or neither. A hidden one is never
+    /// quite at opacity 0, and is not disabled, either of which would also take
+    /// it away from VoiceOver or the keyboard.
+    private func place(_ button: RowButton, _ icon: IconButton) -> some View {
+        let isShown = Self.shows(
+            button, isPinned: entry.isPinned, isHovering: isHovering, focusedButton: focusedButton)
+        return icon
+            .focused($focusedButton, equals: button)
+            .opacity(isShown ? 1 : 0.001)
+            .allowsHitTesting(isShown)
+    }
+
+    /// Whether a button is shown, which is also whether a click can press it.
+    /// Copy always is, and so is the pin of a pinned row. The rest are while the
+    /// pointer is over the row, or the keyboard is on any of its buttons.
+    nonisolated static func shows(
+        _ button: RowButton, isPinned: Bool, isHovering: Bool, focusedButton: RowButton?
+    ) -> Bool {
+        if isHovering || focusedButton != nil { return true }
+        switch button {
+        case .pin: return isPinned
+        case .paste, .delete: return false
+        case .copy: return true
+        }
     }
 }

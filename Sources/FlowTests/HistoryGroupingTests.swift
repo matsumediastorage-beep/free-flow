@@ -25,4 +25,19 @@ import Foundation
     await suite.test("a History row counts one word in the singular") {
         suite.expectEqual([0, 1, 2].map(HistoryRow.words), ["0 words", "1 word", "2 words"])
     }
+    await suite.test("a History row shows a button, and lets it take clicks, by one rule") {
+        func shown(isPinned: Bool = false, isHovering: Bool = false, focused: HistoryRow.RowButton? = nil) -> [HistoryRow.RowButton] {
+            HistoryRow.RowButton.allCases.filter {
+                HistoryRow.shows($0, isPinned: isPinned, isHovering: isHovering, focusedButton: focused) }
+        }
+        suite.expectEqual(HistoryRow.RowButton.allCases, [.pin, .paste, .delete, .copy])
+        suite.expectEqual(shown(), [.copy], "neither hovered nor focused")
+        suite.expectEqual(shown(isPinned: true), [.pin, .copy], "pinned, neither hovered nor focused")
+        for isPinned in [false, true] {
+            suite.expectEqual(shown(isPinned: isPinned, isHovering: true), HistoryRow.RowButton.allCases, "hovered")
+            for button in HistoryRow.RowButton.allCases {
+                suite.expectEqual(shown(isPinned: isPinned, focused: button), HistoryRow.RowButton.allCases, "the keyboard is on \(button)")
+            }
+        }
+    }
 }

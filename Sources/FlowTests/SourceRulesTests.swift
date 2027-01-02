@@ -110,6 +110,18 @@ import Foundation
             suite.expect(dialog.upperBound < use.lowerBound, "the action belongs to the dialog")
         }
     }
+    await suite.test("a History button takes clicks exactly when it is shown") {
+        // A click can't be sent to a window that isn't on screen, so this reads
+        // the source: one rule sets both, and all four buttons go through it.
+        let text = read(kit.appendingPathComponent("UI/HistoryContent.swift"))
+        let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        suite.expectEqual(
+            lines.filter { $0.contains(".opacity(") || $0.contains(".allowsHitTesting(") },
+            [".opacity(isShown ? 1 : 0.001)", ".allowsHitTesting(isShown)"])
+        suite.expectEqual(lines.filter { $0.hasPrefix("let isShown") }, ["let isShown = Self.shows("])
+        suite.expectEqual(text.matches(of: /place\(\s*\.(pin|paste|delete|copy),\s*IconButton\(/).map { String($0.1) }, ["pin", "paste", "delete", "copy"])
+        suite.expectEqual(text.matches(of: /IconButton\(/).count, 4, "a button that goes round the rule")
+    }
     await suite.test("the old look is gone") {
         let all = swiftFiles(kit).map(read).joined(separator: "\n")
         for word in ["Theme.violet", "Theme.indigo", "Theme.orchid", "Theme.glow", "brandGradient", "BrandMark", "SectionLabel",

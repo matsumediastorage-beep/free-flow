@@ -10,6 +10,15 @@ struct SettingsStatus {
     var launchAtLogin: Bool
 }
 
+/// What the button that clears history says, and what it asks before it does.
+enum ClearHistoryWording {
+    static let open = "Clear history…"
+    static let title = "Clear history?"
+    static let message = "Pinned dictations stay."
+    static let confirm = "Clear history"
+    static let cancel = "Cancel"
+}
+
 /// The Settings screen, in three groups: the dictation key, AI cleanup and
 /// everything else. It only draws what it is given; `SettingsView` supplies that.
 ///
@@ -26,6 +35,8 @@ struct SettingsContent: View {
     private let onSetLaunchAtLogin: (Bool) -> Void
     private let onClearHistory: () -> Void
     private let onSettingsChanged: () -> Void
+
+    @State private var isAskingToClear = false
 
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
@@ -279,11 +290,22 @@ struct SettingsContent: View {
                 .modifier(RowPicker(style: .menu))
             }
             SettingsRow("Clear history (keeps pinned)") {
-                Button(role: .destructive, action: onClearHistory) {
-                    Text("Clear").foregroundStyle(Theme.danger)
+                Button {
+                    isAskingToClear = true
+                } label: {
+                    Text(ClearHistoryWording.open).foregroundStyle(Theme.danger)
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                .accessibilityLabel("Clear history (keeps pinned)")
+                // What goes cannot be brought back.
+                .confirmationDialog(
+                    ClearHistoryWording.title, isPresented: $isAskingToClear,
+                    titleVisibility: .visible
+                ) {
+                    Button(ClearHistoryWording.confirm, role: .destructive, action: onClearHistory)
+                    Button(ClearHistoryWording.cancel, role: .cancel) {}
+                } message: {
+                    Text(ClearHistoryWording.message)
+                }
             }
         }
     }

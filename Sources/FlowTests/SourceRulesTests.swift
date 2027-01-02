@@ -1,5 +1,7 @@
 import Foundation
 
+@testable import FlowKit
+
 @MainActor func registerSourceRulesTests(_ suite: TestSuite) async {
     let kit = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("FlowKit")
     func swiftFiles(_ folder: URL) -> [URL] {
@@ -31,6 +33,24 @@ import Foundation
             let text = read(kit.appendingPathComponent("UI/\(name).swift"))
             suite.expect(!text.isEmpty, "\(name).swift should exist")
             for word in banned { suite.expect(!text.contains(word), "\(name).swift names \(word)") }
+        }
+    }
+    await suite.test("clearing history asks first") {
+        suite.expectEqual(ClearHistoryWording.open, "Clear history…")
+        suite.expectEqual(ClearHistoryWording.title, "Clear history?")
+        suite.expectEqual(ClearHistoryWording.message, "Pinned dictations stay.")
+        suite.expectEqual(ClearHistoryWording.confirm, "Clear history")
+        suite.expectEqual(ClearHistoryWording.cancel, "Cancel")
+        // A dialog can't be opened here, so this reads the source: besides being
+        // stored, the action is named once, by the button inside the dialog.
+        let text = read(kit.appendingPathComponent("UI/SettingsContent.swift"))
+        let uses = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.contains("onClearHistory") && !$0.hasPrefix("private let") && !$0.hasPrefix("onClearHistory:") && !$0.hasPrefix("self.") }
+        suite.expectEqual(uses, ["Button(ClearHistoryWording.confirm, role: .destructive, action: onClearHistory)"])
+        let dialog = text.range(of: ".confirmationDialog(")
+        suite.expect(dialog != nil, "no dialog")
+        if let dialog, let use = text.range(of: "action: onClearHistory)") {
+            suite.expect(dialog.upperBound < use.lowerBound, "the action belongs to the dialog")
         }
     }
     await suite.test("the old look is gone") {

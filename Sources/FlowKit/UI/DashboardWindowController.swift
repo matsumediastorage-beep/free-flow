@@ -33,9 +33,27 @@ final class DashboardWindowController {
         self.onSettingsChanged = onSettingsChanged
     }
 
+    /// The window with this view in it, where it was last left, or in the middle
+    /// of the screen the first time.
+    static func makeWindow(_ view: some View, autosaveName: String = autosaveName) -> NSWindow {
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: openingSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        setContent(view, of: window)
+        configure(window)
+        // Named only once it is in place, or centring it would be saved.
+        if !window.setFrameUsingName(autosaveName) { window.center() }
+        window.setFrameAutosaveName(autosaveName)
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
     /// Everything about the window that isn't in the view: its size, and a title
     /// bar that is there but not seen, over the app's own dark background.
-    static func configure(_ window: NSWindow) {
+    private static func configure(_ window: NSWindow) {
         window.setContentSize(openingSize)
         window.contentMinSize = NSSize(width: 780, height: 560)
         window.title = AppInfo.name
@@ -49,7 +67,7 @@ final class DashboardWindowController {
     /// Puts the view in the window, all of it: the view runs under the title
     /// bar. Were the title bar kept clear of it, its height would be added to
     /// the window's minimum.
-    static func setContent(_ view: some View, of window: NSWindow) {
+    private static func setContent(_ view: some View, of window: NSWindow) {
         let host = NSHostingView(rootView: view)
         host.safeAreaRegions = []
         window.contentView = host
@@ -65,18 +83,7 @@ final class DashboardWindowController {
                 onSettingsChanged: onSettingsChanged
             )
 
-            let window = NSWindow(
-                contentRect: NSRect(origin: .zero, size: Self.openingSize),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                backing: .buffered,
-                defer: false
-            )
-            Self.setContent(view, of: window)
-            Self.configure(window)
-            window.setFrameAutosaveName(Self.autosaveName)
-            window.center()
-            window.isReleasedWhenClosed = false
-            self.window = window
+            window = Self.makeWindow(view)
         }
 
         // We're an accessory app, so we have to ask for activation explicitly.

@@ -8,7 +8,8 @@
 # app, or push to a public repository. So they are run here against throwaway
 # folders only:
 #
-#   install.sh  installs into a temp folder (FREE_FLOW_APP), never opens the
+#   install.sh  installs into a temp folder (FREE_FLOW_APP, or
+#               FREE_FLOW_APPS_DIR for its default name), never opens the
 #               app (FREE_FLOW_NO_LAUNCH), and gets its "download" from a
 #               stand-in `curl` that serves a tiny fake app. No network, and
 #               no message is sent to any real app: `osascript` is a stand-in.
@@ -48,7 +49,7 @@ folder_override_ok() {
   rest="$(tr '[:upper:]' '[:lower:]' <<< "${code//"$override"/}")"
   [[ "$rest" != */applications* && "$rest" != *applications/* ]]
 }
-for script in scripts/build-app.sh; do
+for script in install.sh scripts/build-app.sh; do
   folder_override_ok "$ROOT/$script" || {
     echo "!! $script can reach /Applications without FREE_FLOW_APPS_DIR; refusing to run it." >&2
     exit 2
@@ -220,10 +221,10 @@ mkdir -p "$BROKEN_MV"
 cat > "$BROKEN_MV/mv" <<'EOF'
 #!/bin/bash
 case "${1:-}" in
-  *.Flow.installing.*)
+  *.Flow.installing.*|*.Dictate.installing.*)
     [[ "${MV_MODE:-fail}" == "fail" ]] || kill -TERM "$PPID"
     exit 1 ;;
-  *.Flow.previous.*)
+  *.Flow.previous.*|*.Dictate.previous.*)
     # The move that puts the old copy back. An impatient second Ctrl-C lands
     # in the middle of it.
     [[ "${MV_MODE:-fail}" != "interrupt-twice" ]] || kill -TERM "$PPID"
@@ -252,13 +253,43 @@ exec /usr/bin/codesign "$@"
 EOF
 chmod +x "$UNKNOWN_CERT/codesign"
 
+# A fifth whose `rm` stops the installer, as Ctrl-C would, the first time it is
+# asked to remove an old copy that was moved aside: just after the swap is done.
+BROKEN_RM="$WORK/broken-rm"
+mkdir -p "$BROKEN_RM"
+cat > "$BROKEN_RM/rm" <<'EOF'
+#!/bin/bash
+flag="$(dirname "$0")/already-interrupted"
+for arg in "$@"; do
+  if [[ "$arg" == *.previous.* && ! -e "$flag" ]]; then
+    : > "$flag"
+    kill -TERM "$PPID"
+    exit 1
+  fi
+done
+exec /bin/rm "$@"
+EOF
+chmod +x "$BROKEN_RM/rm"
+
 # run_install <destination folder> <zip> [extra PATH entry]
-run_install() {
+run_install() { run_install_as "$1" "$2" Flow "${3:-}"; }
+# run_install_as <destination folder> <zip> <name> [extra PATH entry]
+run_install_as() {
   local path="$BIN:$PATH"
-  [[ -z "${3:-}" ]] || path="$3:$path"
+  [[ -z "${4:-}" ]] || path="$4:$path"
   : > "$OSASCRIPT_CALLS"
-  FAKE_ZIP="$2" FREE_FLOW_APP="$1/Flow.app" FREE_FLOW_NO_LAUNCH=1 PATH="$path" \
+  FAKE_ZIP="$2" FREE_FLOW_APP="$1/$3.app" FREE_FLOW_NO_LAUNCH=1 PATH="$path" \
     OSASCRIPT_CALLS="$OSASCRIPT_CALLS" bash "$ROOT/install.sh" > "$LOG" 2>&1
+}
+# run_install_default <apps folder> <zip>: names only the folder, so the
+# installer picks the app's file name itself. An empty folder name would mean
+# the real /Applications, so anything outside the work folder stops the tests.
+run_install_default() {
+  [[ "$1" == "$WORK"/* ]] || { echo "!! '$1' is not a test folder; stopping." >&2; exit 2; }
+  : > "$OSASCRIPT_CALLS"
+  env -u FREE_FLOW_APP FAKE_ZIP="$2" FREE_FLOW_APPS_DIR="$1" FREE_FLOW_NO_LAUNCH=1 \
+    PATH="$BIN:$PATH" OSASCRIPT_CALLS="$OSASCRIPT_CALLS" \
+    bash "$ROOT/install.sh" > "$LOG" 2>&1
 }
 fresh_dest() {  # fresh_dest <name> [with-old]
   local dest="$WORK/dest-$1"
@@ -318,13 +349,13 @@ check "  and the new copy is in place"                 is_eq "$(marker_of "$DEST
 DEST="$(fresh_dest other with-old)"
 run_install "$DEST" "$WORK/other.zip"; STATUS=$?
 check "a different app named Flow.app is refused"      not is_eq "$STATUS" 0
-check "  and the reason given is that it's the wrong app" grep -q "isn't Free Flow" "$LOG"
+check "  and the reason given is that it's the wrong app" grep -q "isn't this app" "$LOG"
 check "  and the old copy is still installed"          is_eq "$(marker_of "$DEST")" old
 
 DEST="$(fresh_dest halfway with-old)"
 run_install "$DEST" "$WORK/good.zip" "$BROKEN_CP"; STATUS=$?
 check "a copy that dies halfway fails the install"     not is_eq "$STATUS" 0
-check "  and it was the copy that failed, not an earlier step" grep -q "Installing to" "$LOG"
+check "  and it was the copy that failed, not an earlier step" grep -q "Installing Flow to" "$LOG"
 check "  and the old copy is still installed"          is_eq "$(marker_of "$DEST")" old
 check "  and the old copy still runs"                  "$DEST/Flow.app/Contents/MacOS/Flow"
 check "  and the half-copied app is cleaned up"        is_eq "$(leftovers "$DEST")" 0
@@ -380,6 +411,112 @@ check "  and a copy running from another folder was left alone" is_running "$ELS
 check "  and a copy whose location only ends the same way was left alone" is_running "$LOOKALIKE"
 check "  and the new copy is in place"                 is_eq "$(marker_of "$DEST")" new
 stop_app "$ELSEWHERE"; stop_app "$LOOKALIKE"
+
+# The app under its new name, Dictate, and the old Flow.app it replaces.
+mkdir -p "$WORK/dictate" "$WORK/both"
+make_app "$WORK/dictate" com.matsumedia.flow new /usr/bin/true Dictate
+zip_app "$WORK/dictate" "$WORK/dictate.zip" Dictate
+make_app "$WORK/both" com.matsumedia.flow new-dictate /usr/bin/true Dictate
+make_app "$WORK/both" com.matsumedia.flow stale-flow
+( cd "$WORK/both" && ditto -c -k . "$WORK/both.zip" )
+
+DEST="$(fresh_dest dictate-fresh)"
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate; STATUS=$?
+check "a Dictate download installs as Dictate.app"     is_eq "$STATUS $(marker_of "$DEST" Dictate)" "0 new"
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+check "  and it is announced by its own name"          grep -q "Installing Dictate to" "$LOG"
+check "  and the closing hint says Open Dictate"       grep -q "Open Dictate > Settings" "$LOG"
+
+DEST="$(fresh_dest dictate-over-running-flow)"
+make_app "$DEST" com.matsumedia.flow old /bin/sleep
+RUNNING="$(start_app "$DEST")"
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate; STATUS=$?
+check "Dictate replaces a running old Flow.app"        is_eq "$STATUS $(marker_of "$DEST" Dictate)" "0 new"
+check "  and the old copy was stopped"                 not is_running "$RUNNING"
+check "  and it was asked to quit by its own location" grep -qF -- "$DEST/Flow.app" "$OSASCRIPT_CALLS"
+check "  and Flow.app is gone"                         not test -e "$DEST/Flow.app"
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest dictate-over-running-dictate)"
+make_app "$DEST" com.matsumedia.flow old-dictate /bin/sleep Dictate
+RUNNING="$(start_app "$DEST" Dictate)"
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate; STATUS=$?
+check "Dictate replaces a running Dictate.app, as every later update will" is_eq "$STATUS $(marker_of "$DEST" Dictate)" "0 new"
+check "  and the old copy was stopped"                 not is_running "$RUNNING"
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest dictate-copy-fails)"
+make_app "$DEST" com.matsumedia.flow old /bin/sleep
+RUNNING="$(start_app "$DEST")"
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_CP"; STATUS=$?
+check "a copy that fails stops the install"            not is_eq "$STATUS" 0
+check "  and the running old copy was never quit"      is_running "$RUNNING"
+check "  and Flow.app is untouched, with nothing left over" is_eq "$(marker_of "$DEST") $(leftovers "$DEST")" "old 0"
+stop_app "$RUNNING"
+
+DEST="$(fresh_dest dictate-beside-unrelated)"
+make_app "$DEST" com.example.something-else other-old
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate; STATUS=$?
+check "an unrelated Flow.app beside it is left alone"  is_eq "$STATUS $(marker_of "$DEST") $(marker_of "$DEST" Dictate)" "0 other-old new"
+check "  and the installer says so"                    grep -q "different app" "$LOG"
+
+DEST="$(fresh_dest dictate-over-both)"
+make_app "$DEST" com.matsumedia.flow old; make_app "$DEST" com.matsumedia.flow old-dictate /usr/bin/true Dictate
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate; STATUS=$?
+check "with both old bundles present, one Dictate.app remains" is_eq "$STATUS $(marker_of "$DEST" Dictate)" "0 new"
+check "  and Flow.app is gone, with nothing left over" is_eq "$(test -e "$DEST/Flow.app"; echo $?) $(leftovers "$DEST")" "1 0"
+
+DEST="$(fresh_dest archive-with-both)"
+run_install_as "$DEST" "$WORK/both.zip" Dictate; STATUS=$?
+check "a download holding both installs Dictate"       is_eq "$STATUS $(marker_of "$DEST" Dictate)" "0 new-dictate"
+check "  and does not install Flow.app"                not test -e "$DEST/Flow.app"
+
+DEST="$(fresh_dest flow-as-before)"
+run_install "$DEST" "$WORK/good.zip"; STATUS=$?
+check "a Flow download still installs as Flow.app"     is_eq "$STATUS $(marker_of "$DEST")" "0 new"
+check "  and is not announced as Dictate"              not grep -q "Dictate" "$LOG"
+check "  and its closing hint still says Dashboard"    grep -q "Dashboard > Settings" "$LOG"
+
+DEST="$(fresh_dest flow-onto-dictate)"
+make_app "$DEST" com.matsumedia.flow old-dictate /usr/bin/true Dictate
+run_install "$DEST" "$WORK/good.zip"; STATUS=$?
+check "a Flow download is refused where Dictate is installed" not is_eq "$STATUS" 0
+check "  and says why"                                 grep -q "already installed" "$LOG"
+check "  and Dictate is untouched, with no Flow.app"   is_eq "$(marker_of "$DEST" Dictate) $(test -e "$DEST/Flow.app"; echo $?) $(leftovers "$DEST")" "old-dictate 1 0"
+
+DEST="$(fresh_dest dictate-swap-fails)"
+make_app "$DEST" com.matsumedia.flow old
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_MV"; STATUS=$?
+check "a failed swap stops the install"                not is_eq "$STATUS" 0
+check "  and Flow.app is back under its own name"      is_eq "$(marker_of "$DEST")" old
+check "  and no Dictate.app or leftovers remain"       is_eq "$(test -e "$DEST/Dictate.app"; echo $?) $(leftovers "$DEST")" "1 0"
+
+DEST="$(fresh_dest dictate-interrupted-both)"
+make_app "$DEST" com.matsumedia.flow old; make_app "$DEST" com.matsumedia.flow old-dictate /usr/bin/true Dictate
+MV_MODE=interrupt run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_MV"; STATUS=$?
+check "an interrupted swap with two old bundles stops" is_eq "$STATUS" 130
+check "  and both are back under their own names"      is_eq "$(marker_of "$DEST") $(marker_of "$DEST" Dictate)" "old old-dictate"
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest dictate-interrupted-after-swap)"
+make_app "$DEST" com.matsumedia.flow old
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_RM"
+check "an interruption after the swap leaves exactly one app, the new one" is_eq "$(marker_of "$DEST" Dictate) $(test -e "$DEST/Flow.app"; echo $?) $(leftovers "$DEST")" "new 1 0"
+
+DEST="$(fresh_dest someone-elses-dictate)"
+make_app "$DEST" com.example.something-else theirs /usr/bin/true Dictate
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate; STATUS=$?
+check "another product's Dictate.app is never replaced" not is_eq "$STATUS" 0
+check "  and it is untouched"                          is_eq "$(marker_of "$DEST" Dictate) $(leftovers "$DEST")" "theirs 0"
+check "  and the installer says a different app is there" grep -q "different app" "$LOG"
+
+DEST="$(fresh_dest default-name)"
+run_install_default "$DEST" "$WORK/dictate.zip"; STATUS=$?
+check "with no destination given, a Dictate download lands as Dictate.app" is_eq "$STATUS $(marker_of "$DEST" Dictate)" "0 new"
+DEST="$(fresh_dest default-name-flow)"
+run_install_default "$DEST" "$WORK/good.zip"; STATUS=$?
+check "  and a Flow download lands as Flow.app"        is_eq "$STATUS $(marker_of "$DEST")" "0 new"
+check "no line of the installer spells the old name"   not grep -q "Free Flow" "$ROOT/install.sh"
 
 # --- release.sh ---------------------------------------------------------------
 

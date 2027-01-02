@@ -724,6 +724,19 @@ check "notarize.sh uses the Dictate disk image"  grep -qF 'Dictate-$VERSION.dmg'
 check "reset-tcc.sh tells people about Dictate"  is_eq "$(grep -c '^echo.*Flow' "$ROOT/scripts/reset-tcc.sh")" 0
 check "no script names the old archive"          not grep -rq "FreeFlow-" "$ROOT/scripts" --include="*.sh" --exclude="test-scripts.sh"
 
+# --- The pages people read ----------------------------------------------------
+
+echo ""
+echo "the pages"
+
+check "the install page says Dictate"                  grep -q "<h1>Dictate</h1>" "$ROOT/docs/index.html"
+check "  and its title does too"                       grep -q "<title>Dictate" "$ROOT/docs/index.html"
+check "the README is headed Dictate"                   is_eq "$(head -1 "$ROOT/README.md")" "# Dictate"
+check "  and says where it installs"                   grep -q "/Applications/Dictate.app" "$ROOT/README.md"
+check "neither spells the old name"                    not grep -q -E "Free Flow|FreeFlow-|Flow\.app" "$ROOT/docs/index.html" "$ROOT/README.md"
+check "  or the old screen names"                      not grep -q -E "Dashboard|Dictionary" "$ROOT/docs/index.html" "$ROOT/README.md"
+check "  or call the app plain Flow"                   is_eq "$(grep -w "Flow" "$ROOT/docs/index.html" "$ROOT/README.md" | grep -c -v -E "Wispr Flow|Sources/Flow|Matsu Flow Dev|used to be called Flow")" 0
+
 # --- Nothing real was started or stopped ---------------------------------------
 
 echo ""

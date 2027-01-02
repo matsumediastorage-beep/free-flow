@@ -172,6 +172,7 @@ struct InputField: View {
     private let isSecure: Bool
     /// What VoiceOver calls the field.
     let spokenLabel: String
+    private let clearLabel: String?
     private let onSubmit: () -> Void
 
     @FocusState private var isFocused: Bool
@@ -181,10 +182,11 @@ struct InputField: View {
 
     /// `isSecure` shows dots for what is typed. `onSubmit` runs when Return is
     /// pressed. VoiceOver says the prompt, unless it is given an
-    /// `accessibilityLabel` to say instead.
+    /// `accessibilityLabel` to say instead. With a `clearLabel`, which VoiceOver
+    /// says too, a button that empties the box shows while there is text in it.
     init(
         _ prompt: String, text: Binding<String>, symbol: String? = nil, isSecure: Bool = false,
-        accessibilityLabel: String? = nil,
+        accessibilityLabel: String? = nil, clearLabel: String? = nil,
         onSubmit: @escaping () -> Void = {}
     ) {
         self.prompt = prompt
@@ -192,6 +194,7 @@ struct InputField: View {
         self.symbol = symbol
         self.isSecure = isSecure
         self.spokenLabel = accessibilityLabel ?? prompt
+        self.clearLabel = clearLabel
         self.onSubmit = onSubmit
     }
 
@@ -213,6 +216,14 @@ struct InputField: View {
                 .onSubmit(onSubmit)
                 .accessibilityLabel(spokenLabel)
                 .background(alignment: .leading) { hint }
+            if let clearLabel, !text.isEmpty {
+                IconButton(systemName: "xmark.circle.fill", help: clearLabel) {
+                    text = ""
+                    isFocused = true
+                }
+                // The symbol, not its larger click area, is 10 in from the edge.
+                .padding(.trailing, -5)
+            }
         }
         .padding(.horizontal, 10)
         .frame(height: 30)

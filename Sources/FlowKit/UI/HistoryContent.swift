@@ -42,7 +42,9 @@ struct HistoryContent: View {
                     .font(Theme.ui(20, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
-                InputField("Search dictations", text: $query, symbol: "magnifyingglass")
+                InputField(
+                    "Search dictations", text: $query, symbol: "magnifyingglass",
+                    clearLabel: "Clear search")
             }
             .padding(.top, 36)
             .padding(.horizontal, Self.sidePadding)

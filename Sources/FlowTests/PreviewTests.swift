@@ -238,6 +238,29 @@ func registerPreviewTests(_ suite: TestSuite) async {
             InputField("sk-ant-…", text: .constant(""), accessibilityLabel: "API key").spokenLabel, "API key")
     }
 
+    await suite.test("a search box offers to clear what is typed, and the text stays clear of the button") {
+        @MainActor func box(_ text: String, clears: Bool = true) -> some View {
+            InputField("Search", text: .constant(text), clearLabel: clears ? "Clear search" : nil)
+                .environment(\.colorScheme, .dark).background(Theme.windowBase)
+        }
+        /// The box's right-hand end, just inside its edge.
+        @MainActor func end(_ text: String, clears: Bool = true) -> NSBitmapImageRep {
+            ViewRenderer.bitmap(
+                box(text, clears: clears).frame(width: 240).offset(x: -208)
+                    .frame(width: 30, alignment: .leading).clipped(),
+                size: CGSize(width: 30, height: 30))
+        }
+        let empty = end(""), typed = end("Kenji")
+        suite.expect(ViewRenderer.differingFraction(empty, typed) > 0.01, "no button while there is text")
+        suite.expectEqual(ViewRenderer.differingFraction(empty, end("Kenji", clears: false)), 0, "only when asked for")
+        suite.expectEqual(
+            ViewRenderer.differingFraction(typed, end(String(repeating: "mmmm ", count: 40))), 0,
+            "long text runs under the button")
+        for text in ["", "Kenji"] {
+            suite.expectEqual(NSHostingView(rootView: box(text)).fittingSize.height, 30)
+        }
+    }
+
     await suite.test("struck-out words draw in the palette's quiet grey") {
         // Large enough that the middle of a letter is the colour itself.
         let words = DiffText(raw: "HHH", final: "")

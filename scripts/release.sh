@@ -25,8 +25,8 @@ VERSION="${1:-}"
 [[ -n "$VERSION" ]] || { echo "usage: ./scripts/release.sh <version>" >&2; exit 2; }
 
 REPO="${FREE_FLOW_REPO:-matsumediastorage-beep/free-flow}"
-BUNDLE="$ROOT/build/Flow.app"
-ZIP="$ROOT/build/FreeFlow-$VERSION.zip"
+BUNDLE="$ROOT/build/Dictate.app"
+ZIP="$ROOT/build/Dictate-$VERSION.zip"
 
 stop() { echo "!! $1" >&2; exit 1; }
 
@@ -108,7 +108,7 @@ git push origin --force "refs/tags/v$VERSION"
 echo "==> Publishing"
 gh release create "v$VERSION" "$ZIP" \
   -R "$REPO" \
-  --title "Free Flow $VERSION" \
+  --title "Dictate $VERSION" \
   --notes "Install: \`gh repo clone $REPO -- --depth 1 && cd free-flow && ./install.sh\`" \
   || gh release upload "v$VERSION" "$ZIP" -R "$REPO" --clobber
 

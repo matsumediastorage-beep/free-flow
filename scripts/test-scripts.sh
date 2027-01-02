@@ -1,11 +1,12 @@
 #!/bin/bash
-# Tests for install.sh and release.sh.
+# Tests for install.sh, release.sh, and the scripts that build the app and its
+# disk image.
 #
 #   ./scripts/test-scripts.sh
 #
-# Both scripts do things that can't be undone on a real machine: one replaces
-# the installed app, the other pushes to a public repository. So they are run
-# here against throwaway folders only:
+# These do things that can't be undone on a real machine: replace the installed
+# app, or push to a public repository. So they are run here against throwaway
+# folders only:
 #
 #   install.sh  installs into a temp folder (FREE_FLOW_APP), never opens the
 #               app (FREE_FLOW_NO_LAUNCH), and gets its "download" from a
@@ -15,6 +16,11 @@
 #               temp folder, with stand-ins for `swift`, `gh` and `security`.
 #               Nothing is built for real, nothing is signed with a real
 #               certificate, and nothing leaves this Mac.
+#   build-app.sh, package-dmg.sh
+#               run inside a scratch copy too. --install goes to a temp folder
+#               (FREE_FLOW_APPS_DIR), and `hdiutil` is a stand-in.
+#   update.sh, notarize.sh, reset-tcc.sh
+#               are never run, only read.
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -26,6 +32,22 @@ grep -q 'APP="${FREE_FLOW_APP:-' "$ROOT/install.sh" || {
   echo "!! install.sh has no FREE_FLOW_APP override; refusing to run it." >&2
   exit 2
 }
+
+# folder_override_ok <script>: true when every line of code in it that names
+# /Applications does so through the folder override, so a test can point the
+# script at a throwaway folder instead.
+folder_override_ok() {
+  local override='${FREE_FLOW_APPS_DIR:-/Applications}' code
+  code="$(grep -v '^[[:space:]]*#' "$1")"
+  [[ "$code" == *"$override"* ]] || return 1
+  [[ "${code//"$override"/}" != */Applications* ]]
+}
+for script in scripts/build-app.sh; do
+  folder_override_ok "$ROOT/$script" || {
+    echo "!! $script can reach /Applications without FREE_FLOW_APPS_DIR; refusing to run it." >&2
+    exit 2
+  }
+done
 
 WORK="$(mktemp -d)"
 # Everything below deletes files and stops programs by this path, and puts the
@@ -55,15 +77,21 @@ check() {  # check "what should be true" <command...>
 }
 is_eq() { [[ "$1" == "$2" ]]; }
 not()   { ! "$@"; }
+# at_least <value> <floor>: compares version numbers, so 0.10.0 is above 0.4.0.
+at_least() { [[ "$(printf '%s\n' "$1" "$2" | sort -V | head -1)" == "$2" ]]; }
+# plist <key> [file]: one value from Resources/Info.plist, or the file given.
+plist() { /usr/libexec/PlistBuddy -c "Print :$1" "${2:-$ROOT/Resources/Info.plist}" 2>/dev/null; }
 
 # --- A tiny stand-in for the real app ----------------------------------------
 
-# make_app <folder> <bundle id> <marker> [program]: a signed Flow.app just real
-# enough for the installer's checks. The marker says which copy ended up
+# make_app <folder> <bundle id> <marker> [program] [name]: a signed app just
+# real enough for the installer's checks. The marker says which copy ended up
 # installed. The program is what the app "is": one that exits at once, unless a
-# test needs a copy that stays running.
+# test needs a copy that stays running. The name is the bundle's, "Flow" unless
+# given; the executable inside is called Flow either way, as in the real app.
 make_app() {
-  local app="$1/Flow.app"
+  local name="${5:-Flow}"
+  local app="$1/$name.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   /bin/cp "${4:-/usr/bin/true}" "$app/Contents/MacOS/Flow"
   cat > "$app/Contents/Info.plist" <<EOF
@@ -72,7 +100,7 @@ make_app() {
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>$2</string>
   <key>CFBundleExecutable</key><string>Flow</string>
-  <key>CFBundleName</key><string>Flow</string>
+  <key>CFBundleName</key><string>$name</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>9.9.9</string>
 </dict></plist>
@@ -80,14 +108,15 @@ EOF
   echo "$3" > "$app/Contents/Resources/marker.txt"
   codesign --force --deep --sign - "$app" >/dev/null 2>&1
 }
-zip_app()   { ditto -c -k --keepParent "$1/Flow.app" "$2"; }
-marker_of() { cat "$1/Flow.app/Contents/Resources/marker.txt" 2>/dev/null || echo "(no app)"; }
-leftovers() { find "$1" -mindepth 1 -maxdepth 1 ! -name "Flow.app" | wc -l | tr -d ' '; }
+# In these, too, the last argument is the bundle's name, "Flow" unless given.
+zip_app()   { ditto -c -k --keepParent "$1/${3:-Flow}.app" "$2"; }
+marker_of() { cat "$1/${2:-Flow}.app/Contents/Resources/marker.txt" 2>/dev/null || echo "(no app)"; }
+leftovers() { find "$1" -mindepth 1 -maxdepth 1 ! -name "Flow.app" ! -name "Dictate.app" | wc -l | tr -d ' '; }
 
-# start_app <folder>: runs that folder's Flow.app the way a launched app looks
+# start_app <folder> [name]: runs that folder's app the way a launched app looks
 # to the installer (by its full path) and prints its process id.
 start_app() {
-  "$1/Flow.app/Contents/MacOS/Flow" 300 >/dev/null 2>&1 &
+  "$1/${2:-Flow}.app/Contents/MacOS/Flow" 300 >/dev/null 2>&1 &
   local pid=$!
   sleep 0.3
   echo "$pid"
@@ -343,7 +372,17 @@ cat > "$BIN/security" <<'EOF'
 #!/bin/bash
 exit 0
 EOF
-chmod +x "$BIN/swift" "$BIN/gh" "$BIN/security"
+# hdiutil: writes down what it was asked to pack, and keeps the read-me, instead
+# of making a disk image.
+cat > "$BIN/hdiutil" <<'EOF'
+#!/bin/bash
+folder=""; prev=""
+for arg in "$@"; do [[ "$prev" == "-srcfolder" ]] && folder="$arg"; prev="$arg"; done
+{ echo "$*"; ls "$folder"; } >> "$HDIUTIL_CALLS"
+/bin/cp "$folder/READ ME FIRST.txt" "$HDIUTIL_README"
+: > "$prev"
+EOF
+chmod +x "$BIN/swift" "$BIN/gh" "$BIN/security" "$BIN/hdiutil"
 
 # make_repo <name>: a scratch copy of what release.sh needs, with its own
 # throwaway "origin". Sets SANDBOX, ORIGIN and RELEASE_CALLS.
@@ -452,7 +491,56 @@ check "  and the release commit reached origin"        is_eq "$(commits_on_origi
 check "  and that commit changed only the version file" \
   is_eq "$(git --git-dir "$ORIGIN" show --name-only --format= main)" "Resources/Info.plist"
 check "  and the tag reached origin"                   is_eq "$(git --git-dir "$ORIGIN" tag)" v9.9.9
-check "  and the release was published with its zip"   grep -q "published: release create v9.9.9 .*FreeFlow-9.9.9.zip" "$RELEASE_CALLS"
+check "  and the release was published with its zip"   grep -q "published: release create v9.9.9 .*Dictate-9.9.9.zip" "$RELEASE_CALLS"
+check "  and it is titled Dictate 9.9.9"               grep -q -- "--title Dictate 9.9.9" "$RELEASE_CALLS"
+
+# --- The bundle and the release files ------------------------------------------
+
+echo ""
+echo "the bundle and release files"
+
+check "the app is named Dictate"                 is_eq "$(plist CFBundleName)" Dictate
+check "  and shows as Dictate"                   is_eq "$(plist CFBundleDisplayName)" Dictate
+check "  and is version 0.4.0 or later"          at_least "$(plist CFBundleShortVersionString)" 0.4.0
+check "  and build 4 or later"                   at_least "$(plist CFBundleVersion)" 4
+check "  and keeps its ID and executable name"   is_eq "$(plist CFBundleIdentifier) $(plist CFBundleExecutable)" "com.matsumedia.flow Flow"
+check "  and the microphone message says Dictate" grep -q "^Dictate listens" <(plist NSMicrophoneUsageDescription)
+
+make_repo bundle
+( cd "$SANDBOX" && PATH="$BIN:$PATH" ./scripts/build-app.sh release ) > "$LOG" 2>&1; STATUS=$?
+BUILT="$SANDBOX/build/Dictate.app"
+check "build-app.sh builds"                      is_eq "$STATUS" 0
+check "  and the bundle is Dictate.app"          test -d "$BUILT"
+check "  and no Flow.app is built"               not test -e "$SANDBOX/build/Flow.app"
+check "  and its executable is the one its plist names" test -x "$BUILT/Contents/MacOS/$(plist CFBundleExecutable "$BUILT/Contents/Info.plist")"
+check "  and it is signed"                       codesign --verify --deep "$BUILT"
+
+V="$(plist CFBundleShortVersionString)"
+( cd "$SANDBOX" && HDIUTIL_CALLS="$WORK/hdiutil.log" HDIUTIL_README="$WORK/dmg-readme.txt" PATH="$BIN:$PATH" ./scripts/package-dmg.sh ) > "$LOG" 2>&1; STATUS=$?
+check "the disk image builds"                    is_eq "$STATUS" 0
+check "  and is Dictate-<version>.dmg, volume Dictate" grep -q -- "-volname Dictate .*Dictate-$V.dmg" "$WORK/hdiutil.log"
+check "  and holds Dictate.app, not Flow.app"    is_eq "$(grep -c -x 'Dictate\.app' "$WORK/hdiutil.log") $(grep -c -x 'Flow\.app' "$WORK/hdiutil.log")" "1 0"
+check "  and its read-me says to remove Flow first" grep -q "If Flow is in your Applications folder" "$WORK/dmg-readme.txt"
+check "  and its read-me is headed Dictate"      is_eq "$(head -1 "$WORK/dmg-readme.txt")" Dictate
+
+APPS="$WORK/apps-own"; mkdir -p "$APPS"; make_app "$APPS" com.matsumedia.flow old
+( cd "$SANDBOX" && FREE_FLOW_APPS_DIR="$APPS" PATH="$BIN:$PATH" ./scripts/build-app.sh release --install ) > "$LOG" 2>&1
+check "--install puts Dictate.app in the apps folder"   test -d "$APPS/Dictate.app"
+check "  and removes the old Flow.app that is this app" not test -e "$APPS/Flow.app"
+APPS="$WORK/apps-other"; mkdir -p "$APPS"; make_app "$APPS" com.example.something-else other-old
+( cd "$SANDBOX" && FREE_FLOW_APPS_DIR="$APPS" PATH="$BIN:$PATH" ./scripts/build-app.sh release --install ) > "$LOG" 2>&1
+check "  and leaves an unrelated Flow.app alone"        is_eq "$(marker_of "$APPS") $(test -d "$APPS/Dictate.app"; echo $?)" "other-old 0"
+APPS="$WORK/apps-theirs"; mkdir -p "$APPS"; make_app "$APPS" com.example.something-else theirs /usr/bin/true Dictate
+( cd "$SANDBOX" && FREE_FLOW_APPS_DIR="$APPS" PATH="$BIN:$PATH" ./scripts/build-app.sh release --install ) > "$LOG" 2>&1; STATUS=$?
+check "  and refuses to replace another product's Dictate.app" not is_eq "$STATUS" 0
+check "  which is left untouched"                       is_eq "$(marker_of "$APPS" Dictate)" theirs
+
+check "update.sh quits the app by its ID"        grep -q 'application id "com.matsumedia.flow"' "$ROOT/scripts/update.sh"
+check "  and opens Dictate.app"                  grep -q "open /Applications/Dictate.app" "$ROOT/scripts/update.sh"
+check "  and no longer names Flow.app"           not grep -q "Flow\.app" "$ROOT/scripts/update.sh"
+check "notarize.sh uses the Dictate disk image"  grep -qF 'Dictate-$VERSION.dmg' "$ROOT/scripts/notarize.sh"
+check "reset-tcc.sh tells people about Dictate"  is_eq "$(grep -c '^echo.*Flow' "$ROOT/scripts/reset-tcc.sh")" 0
+check "no script names the old archive"          not grep -rq "FreeFlow-" "$ROOT/scripts" --include="*.sh" --exclude="test-scripts.sh"
 
 # --- Summary -------------------------------------------------------------------
 

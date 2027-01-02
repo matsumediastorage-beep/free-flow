@@ -38,6 +38,10 @@ enum SnapshotCatalog {
             home(
                 "home-rename-note", entries: SampleData.entries(), icon: icon,
                 note: RenameNote(offersLaunchAtLogin: true)),
+            home(
+                "home-getting-ready", entries: SampleData.entries(), icon: icon,
+                readiness: .loading(.takingLong)),
+            home("home-load-failed", entries: SampleData.entries(), icon: icon, readiness: .failed),
             history("history", icon: icon),
             history("history-no-results", query: "zebra", icon: icon),
             words("words", notice: nil, icon: icon),
@@ -67,6 +71,9 @@ enum SnapshotCatalog {
             pill("pill-failed", .failed(DictationController.copiedOnlyMessage)),
             pill("pill-loading", .preparing(.loading(0.4))),
             pill("pill-warming", .preparing(.warming)),
+            pill("pill-taking-long", .preparing(.takingLong)),
+            pill("pill-still-getting-ready", .failed(SetupCopy.stillGettingReady(long: true))),
+            pill("pill-ready", .finished(SetupCopy.ready(hotkeyName: "Left Shift"))),
             pill(
                 "pill-reduce-transparency", .listening, level: 0.6, reduceTransparency: true),
         ]
@@ -75,10 +82,12 @@ enum SnapshotCatalog {
     /// Home in the whole window.
     private static func home(
         _ name: String, entries: [DictationEntry], icon: NSImage?,
-        size: CGSize = CGSize(width: 1120, height: 700), note: RenameNote? = nil
+        size: CGSize = CGSize(width: 1120, height: 700), note: RenameNote? = nil,
+        readiness: Readiness = .ready
     ) -> Snapshot {
         var sidebar = SampleData.sidebar()
         sidebar.logo = icon
+        sidebar.readiness = readiness
         let model = HomeModel(
             entries: entries, now: SampleData.now, calendar: SampleData.calendar,
             locale: SampleData.locale)

@@ -63,9 +63,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private func rebuildMenu() {
         let model = MenuModel(
             missing: Permissions.missing,
-            isReady: dictation.isEngineReady,
+            readiness: dictation.readiness,
             hotkeyName: dictation.hotkeyName,
-            state: dictation.state,
             handsFree: dictation.isHandsFree,
             entries: history.entries)
 

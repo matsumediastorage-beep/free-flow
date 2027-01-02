@@ -16,7 +16,7 @@ struct DashboardView: View {
     var body: some View {
         WindowLayout(
             sidebar: SidebarState(
-                isReady: dictation.isEngineReady, hotkeyName: dictation.hotkeyName,
+                readiness: dictation.readiness, hotkeyName: dictation.hotkeyName,
                 missing: missingPermissions, version: AppInfo.version),
             selection: $selection,
             onFinishSetup: { openSetup = true }

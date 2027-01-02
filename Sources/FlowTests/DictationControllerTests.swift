@@ -1,3 +1,4 @@
+import FluidAudio
 import Foundation
 @testable import FlowKit
 
@@ -8,7 +9,8 @@ private final class SlowRecorder: AudioRecording {
     var finishes = 0
     var cancels = 0
     var pending: [CheckedContinuation<Void, Error>] = []
-    func prewarm() async throws {}
+    var prewarms = 0
+    func prewarm() async throws { prewarms += 1 }
     func beginCapture() async throws {
         starts += 1
         try await withCheckedThrowingContinuation { pending.append($0) }
@@ -49,10 +51,19 @@ private actor TestEngine: TranscriptionEngine {
         }
         preparing = true
         await withCheckedContinuation { pending = $0 }
+        preparing = false
+        if failPending {
+            failPending = false
+            throw LoadFailure()
+        }
         isReady = true
     }
+    private var failPending = false
     func finishLoading() { pending?.resume(); pending = nil }
+    /// Ends the load that is under way as a failure.
+    func failLoading() { failPending = true; pending?.resume(); pending = nil }
     func reportProgress() { progress?(.warming) }
+    func report(_ phase: PreparePhase) { progress?(phase) }
     func setReady() { isReady = true }
     func transcribe(_ samples: [Float]) async throws -> Transcript {
         transcribeCalls += 1
@@ -81,6 +92,7 @@ private func makeHistory() -> HistoryStore {
 private func makeController(
     _ recorder: SlowRecorder, _ engine: TestEngine,
     history: HistoryStore? = nil,
+    slowSetupDelay: Duration = .seconds(15),
     insertText: @escaping @MainActor (String) -> TextInserter.Outcome = { _ in .pasted }
 ) -> DictationController {
     let defaults = UserDefaults(suiteName: "FlowTests.\(UUID())")!
@@ -91,7 +103,8 @@ private func makeController(
     let settings = Settings(defaults: defaults)
     precondition(!settings.playSounds, "the tests would play sounds: has the setting's key changed?")
     return DictationController(settings: settings, history: history ?? makeHistory(), engine: engine,
-        formatter: PassthroughFormatter(), recorder: recorder, insertText: insertText)
+        formatter: PassthroughFormatter(), recorder: recorder, slowSetupDelay: slowSetupDelay,
+        insertText: insertText)
 }
 
 @MainActor
@@ -134,13 +147,15 @@ func registerDictationTests(_ suite: TestSuite) async {
     await suite.test("model progress and completion preserve an active recording") {
         let recorder = SlowRecorder(), engine = TestEngine()
         let c = makeController(recorder, engine)
-        c.prepareEngine()
-        suite.expectEqual(c.state, .preparing(.loading(0)))
-        suite.expect(await eventually { await engine.preparing })
+        // Nothing in the app starts a load under a recording. If something
+        // ever does, the recording must not notice.
         c.handle(.armed); c.handle(.startedRecording)
         suite.expect(await eventually { recorder.starts == 1 })
         recorder.completeStart()
         suite.expect(await eventually { c.state == .listening })
+        c.prepareEngine()
+        suite.expectEqual(c.state, .listening)
+        suite.expect(await eventually { await engine.preparing })
         await engine.reportProgress()
         await engine.finishLoading()
         suite.expect(await eventually { await engine.isReady })
@@ -153,21 +168,19 @@ func registerDictationTests(_ suite: TestSuite) async {
         c.stop()
     }
 
-    await suite.test("busy transcription ignores extra gestures and resumes after model loading") {
+    await suite.test("a busy transcription ignores extra gestures, and the next hold records") {
         let recorder = SlowRecorder(), engine = TestEngine()
+        await engine.setReady()
         let c = makeController(recorder, engine)
-        c.prepareEngine()
-        suite.expect(await eventually { await engine.preparing })
         c.handle(.armed); c.handle(.startedRecording)
         suite.expect(await eventually { recorder.starts == 1 })
-        recorder.completeStart()
-        suite.expect(await eventually { c.state == .listening })
+        // Let go while the microphone is still opening: busy until it has.
         c.handle(.stoppedRecording)
-        suite.expect(await eventually { recorder.finishes == 1 })
+        suite.expectEqual(c.state, .transcribing)
         c.handle(.armed); c.handle(.startedRecording); c.handle(.cancelled)
         suite.expectEqual(recorder.starts, 1)
         suite.expectEqual(c.state, .transcribing)
-        await engine.finishLoading()
+        recorder.completeStart()
         suite.expect(await eventually { c.state == .finished("Test speech.") })
         c.handle(.armed); c.handle(.startedRecording)
         suite.expect(await eventually { recorder.starts == 2 })
@@ -195,30 +208,35 @@ func registerDictationTests(_ suite: TestSuite) async {
         c.stop()
     }
 
-    await suite.test("a dictation after a failed model load loads the model again and is transcribed") {
+    await suite.test("a hold after a failed load starts the load again, and the hold after that is transcribed") {
         let recorder = SlowRecorder(), engine = TestEngine()
         await engine.failLoads(1)
         let c = makeController(recorder, engine)
         c.prepareEngine()
         suite.expect(await eventually { c.state == .failed("Couldn't load the speech model.") })
+        suite.expectEqual(c.readiness, .failed)
+
+        c.handle(.armed); c.handle(.startedRecording)
+        // Nothing is recorded to sit waiting on a load that may take minutes.
+        suite.expectEqual(c.state, .failed("Still getting ready. It will say Ready here."))
+        suite.expectEqual(c.readiness, .loading(.warming))
+        suite.expect(await eventually { await engine.loadAttempts == 2 }, "the load was never retried")
+        suite.expectEqual(recorder.starts, 0)
+        await engine.finishLoading()
+        suite.expect(
+            await eventually { c.state == .finished("Ready. Hold Left Shift to talk.") }, "showed \(c.state)")
+        suite.expectEqual(c.readiness, .ready)
 
         c.handle(.armed); c.handle(.startedRecording)
         suite.expect(await eventually { recorder.starts == 1 })
         recorder.completeStart()
         suite.expect(await eventually { c.state == .listening })
         c.handle(.stoppedRecording)
-
-        suite.expect(await eventually { await engine.loadAttempts == 2 }, "the load was never retried")
-        // The words are already recorded, so this is still a dictation in
-        // progress, not a first-run "downloading" screen.
-        suite.expectEqual(c.state, .transcribing)
-        suite.expectEqual(await engine.transcribeCalls, 0, "transcribed before the model was loaded")
-        await engine.finishLoading()
         suite.expect(await eventually { c.state == .finished("Test speech.") })
         c.stop()
     }
 
-    await suite.test("when the model still can't load, the dictation says so and the next one tries again") {
+    await suite.test("when the model still can't load, a hold says so, and the next hold tries again") {
         let recorder = SlowRecorder(), engine = TestEngine()
         await engine.failLoads(2)
         let c = makeController(recorder, engine)
@@ -227,24 +245,18 @@ func registerDictationTests(_ suite: TestSuite) async {
         suite.expect(await eventually { c.state == .failed("Couldn't load the speech model.") })
 
         c.handle(.armed); c.handle(.startedRecording)
-        suite.expect(await eventually { recorder.starts == 1 })
-        recorder.completeStart()
-        suite.expect(await eventually { c.state == .listening })
-        c.handle(.stoppedRecording)
         suite.expect(await eventually { await engine.loadAttempts == 2 }, "the load was never retried")
         suite.expect(
             await eventually { c.state == .failed("Couldn't load the speech model.") },
             "ended as \(c.state)")
-        suite.expectEqual(await engine.transcribeCalls, 0, "asked an unloaded model to transcribe")
+        suite.expectEqual(c.readiness, .failed)
 
         c.handle(.armed); c.handle(.startedRecording)
-        suite.expect(await eventually { recorder.starts == 2 })
-        recorder.completeStart()
-        suite.expect(await eventually { c.state == .listening })
-        c.handle(.stoppedRecording)
         suite.expect(await eventually { await engine.loadAttempts == 3 }, "gave up after one retry")
         await engine.finishLoading()
-        suite.expect(await eventually { c.state == .finished("Test speech.") })
+        suite.expect(await eventually { c.isEngineReady })
+        suite.expectEqual(recorder.starts, 0)
+        suite.expectEqual(await engine.transcribeCalls, 0, "asked an unloaded model to transcribe")
         c.stop()
     }
 
@@ -287,7 +299,7 @@ func registerDictationTests(_ suite: TestSuite) async {
 
         let loading = makeController(SlowRecorder(), TestEngine())
         loading.prepareEngine()  // the first seconds after launch
-        suite.expectEqual(loading.state, .preparing(.loading(0)))
+        suite.expectEqual(loading.state, .preparing(.warming))
         loading.showNotice("x")
         suite.expectEqual(loading.state, .failed("x"))
 
@@ -345,22 +357,217 @@ func registerDictationTests(_ suite: TestSuite) async {
         c.stop()
     }
 
-    await suite.test("stop while waiting for model cannot paste or transcribe later") {
+    await suite.test("a hold while the model is still loading records nothing and says so") {
+        let recorder = SlowRecorder(), engine = TestEngine()
+        let c = makeController(recorder, engine)
+        c.prepareEngine()
+        // Nothing is being downloaded until the engine says so.
+        suite.expectEqual(c.state, .preparing(.warming))
+        suite.expect(await eventually { await engine.preparing })
+        c.handle(.armed); c.handle(.startedRecording)
+        suite.expectEqual(c.state, .failed("Still getting ready. It will say Ready here."))
+        // Letting go is not the end of a dictation either.
+        c.handle(.stoppedRecording)
+        suite.expectEqual(c.state, .failed("Still getting ready. It will say Ready here."))
+        try? await Task.sleep(for: .milliseconds(200))  // past the microphone's head start
+        suite.expectEqual(recorder.prewarms, 0, "opened the microphone for a hold that could not record")
+        suite.expectEqual(recorder.starts, 0)
+        suite.expectEqual(recorder.finishes, 0)
+        suite.expectEqual(await engine.transcribeCalls, 0)
+        c.stop()
+        await engine.finishLoading()
+    }
+
+    await suite.test("the pill answers an early hold with Ready once the model is loaded, then clears") {
         let recorder = SlowRecorder(), engine = TestEngine()
         let c = makeController(recorder, engine)
         c.prepareEngine()
         suite.expect(await eventually { await engine.preparing })
         c.handle(.armed); c.handle(.startedRecording)
+        await engine.finishLoading()
+        suite.expect(
+            await eventually { c.state == .finished("Ready. Hold Left Shift to talk.") }, "showed \(c.state)")
+        suite.expect(c.isEngineReady)
+        // The same hold now records.
+        c.handle(.armed); c.handle(.startedRecording)
+        suite.expectEqual(c.state, .starting)
         suite.expect(await eventually { recorder.starts == 1 })
         recorder.completeStart()
         suite.expect(await eventually { c.state == .listening })
-        c.handle(.stoppedRecording)
-        suite.expect(await eventually { recorder.finishes == 1 })
+        c.stop()
+
+        // Left alone, the answer goes away by itself.
+        let quiet = TestEngine()
+        let d = makeController(SlowRecorder(), quiet)
+        d.prepareEngine()
+        suite.expect(await eventually { await quiet.preparing })
+        d.handle(.armed); d.handle(.startedRecording)
+        await quiet.finishLoading()
+        suite.expect(await eventually { d.state == .finished("Ready. Hold Left Shift to talk.") })
+        var cleared = false
+        for _ in 0..<100 where !cleared {
+            cleared = d.state == .idle
+            if !cleared { try? await Task.sleep(for: .milliseconds(50)) }
+        }
+        suite.expect(cleared, "still showing \(d.state)")
+    }
+
+    await suite.test("a load nobody was kept waiting by finishes without a word") {
+        let engine = TestEngine()
+        let c = makeController(SlowRecorder(), engine, slowSetupDelay: .milliseconds(400))
+        suite.expectEqual(c.readiness, .loading(.warming), "before the load is even asked for")
+        c.prepareEngine()
+        suite.expect(await eventually { await engine.preparing })
+        await engine.report(.loading(0.4))
+        suite.expect(await eventually { c.readiness == .loading(.loading(0.4)) })
+        await engine.finishLoading()
+        suite.expect(await eventually { c.isEngineReady })
+        suite.expectEqual(c.state, .idle)
+        suite.expectEqual(c.readiness, .ready)
+        // The long-load timer was for a load that is over.
+        try? await Task.sleep(for: .milliseconds(600))
+        suite.expectEqual(c.state, .idle)
+        suite.expectEqual(c.isSetupSlow, false)
+    }
+
+    await suite.test("a load that runs long says why, keeps saying it, and ends with Ready") {
+        let recorder = SlowRecorder(), engine = TestEngine()
+        let c = makeController(recorder, engine, slowSetupDelay: .milliseconds(60))
+        c.prepareEngine()
+        suite.expectEqual(c.isSetupSlow, false)
+        suite.expect(await eventually { c.state == .preparing(.takingLong) }, "still \(c.state)")
+        suite.expect(c.isSetupSlow)
+        // The engine moving on to its warm-up does not take the explanation away.
+        await engine.reportProgress()
+        try? await Task.sleep(for: .milliseconds(20))
+        suite.expectEqual(c.state, .preparing(.takingLong))
+
+        c.handle(.armed); c.handle(.startedRecording)
+        suite.expectEqual(
+            c.state,
+            .failed("Still getting ready. The first launch of a new version takes a few minutes."))
+        suite.expectEqual(recorder.starts, 0)
+        // When that notice goes, the explanation is back. It stays four seconds.
+        for _ in 0..<120 where c.state != .preparing(.takingLong) {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        suite.expectEqual(c.state, .preparing(.takingLong))
+
+        await engine.finishLoading()
+        suite.expect(
+            await eventually { c.state == .finished("Ready. Hold Left Shift to talk.") }, "showed \(c.state)")
+        suite.expectEqual(c.isSetupSlow, false)
+        c.stop()
+    }
+
+    await suite.test("a download keeps its percentage however long it takes, and the wait after it is explained") {
+        let engine = TestEngine()
+        let c = makeController(SlowRecorder(), engine, slowSetupDelay: .milliseconds(60))
+        c.prepareEngine()
+        suite.expect(await eventually { await engine.preparing })
+        await engine.report(.loading(0.4))
+        suite.expect(await eventually { c.state == .preparing(.loading(0.4)) })
+        try? await Task.sleep(for: .milliseconds(120))  // past the delay
+        suite.expectEqual(c.state, .preparing(.loading(0.4)))
+        suite.expect(c.isSetupSlow, "a long download is a long setup too")
+        // Downloaded. What comes next has no percentage.
+        await engine.report(.warming)
+        suite.expect(await eventually { c.state == .preparing(.takingLong) }, "showed \(c.state)")
         c.stop()
         await engine.finishLoading()
-        suite.expect(await eventually { await engine.isReady })
-        try? await Task.sleep(for: .milliseconds(20))
+    }
+
+    await suite.test("a long load that fails is reported as a failure, and is no longer a wait") {
+        let engine = TestEngine()
+        let c = makeController(SlowRecorder(), engine, slowSetupDelay: .milliseconds(20))
+        c.prepareEngine()
+        suite.expect(await eventually { c.state == .preparing(.takingLong) }, "still \(c.state)")
+        suite.expectEqual(c.readiness, .loading(.takingLong))
+        await engine.failLoading()
+        suite.expect(
+            await eventually { c.state == .failed("Couldn't load the speech model.") }, "still \(c.state)")
+        suite.expectEqual(c.isSetupSlow, false, "nothing is loading any more")
+        suite.expectEqual(c.readiness, .failed)
+        c.stop()
+    }
+
+    await suite.test("a retry that runs long is explained like any long load, and is one retry") {
+        let recorder = SlowRecorder(), engine = TestEngine()
+        await engine.failLoads(1)
+        let c = makeController(recorder, engine, slowSetupDelay: .milliseconds(60))
+        c.prepareEngine()
+        suite.expect(await eventually { c.readiness == .failed })
+        c.handle(.armed); c.handle(.startedRecording)
+        suite.expect(await eventually { c.readiness == .loading(.takingLong) }, "\(c.readiness)")
+        // The notice covers the pill, not the load.
+        suite.expectEqual(c.state, .failed("Still getting ready. It will say Ready here."))
+        c.handle(.armed); c.handle(.startedRecording)
+        suite.expectEqual(
+            c.state,
+            .failed("Still getting ready. The first launch of a new version takes a few minutes."))
+        suite.expectEqual(recorder.starts, 0)
+        suite.expectEqual(await engine.loadAttempts, 2, "one retry, not one for each hold")
+        c.stop()
+        await engine.finishLoading()
+    }
+
+    await suite.test("a double tap while the model is loading is turned away too, and leaves hands-free off") {
+        let recorder = SlowRecorder(), engine = TestEngine()
+        let c = makeController(recorder, engine)
+        c.prepareEngine()
+        suite.expect(await eventually { await engine.preparing })
+        // What the key's state machine sends for the second tap.
+        c.handle(.handsFreeChanged(true)); c.handle(.armed); c.handle(.startedRecording)
+        suite.expectEqual(c.state, .failed("Still getting ready. It will say Ready here."))
+        suite.expectEqual(c.isHandsFree, false)
+        suite.expectEqual(recorder.starts, 0)
+        c.stop()
+        await engine.finishLoading()
+    }
+
+    await suite.test("a hold that began just before the model was ready records") {
+        let recorder = SlowRecorder(), engine = TestEngine()
+        let c = makeController(recorder, engine)
+        c.prepareEngine()
+        suite.expect(await eventually { await engine.preparing })
+        c.handle(.armed)
+        await engine.finishLoading()
+        suite.expect(await eventually { c.isEngineReady })
+        c.handle(.startedRecording)
+        suite.expectEqual(c.state, .starting)
+        suite.expect(await eventually { recorder.starts == 1 })
+        recorder.completeStart()
+        suite.expect(await eventually { c.state == .listening })
+        c.stop()
+    }
+
+    await suite.test("only fetching is shown as a download: not compiling, and not files already on disk") {
+        func phase(_ fraction: Double, _ phase: DownloadPhase) -> PreparePhase {
+            ParakeetEngine.phase(for: DownloadProgress(fractionCompleted: fraction, phase: phase))
+        }
+        suite.expectEqual(phase(0, .listing), .loading(0))
+        suite.expectEqual(phase(0.3, .downloading(completedFiles: 2, totalFiles: 9)), .loading(0.3))
+        // The library counts this as the second half of one progress. It has
+        // no percentage anyone can use, and on a first install it is minutes.
+        suite.expectEqual(phase(0.75, .compiling(modelName: "Encoder")), .warming)
+        // What the library sends for a model whose files are already here. It
+        // comes once for each model after the first, in between the compiling.
+        suite.expectEqual(phase(0.5, .downloading(completedFiles: 0, totalFiles: 0)), .warming)
+    }
+
+    await suite.test("stop while a dictation waits for the microphone cannot paste or transcribe later") {
+        let recorder = SlowRecorder(), engine = TestEngine()
+        await engine.setReady()
+        let c = makeController(recorder, engine)
+        c.handle(.armed); c.handle(.startedRecording)
+        suite.expect(await eventually { recorder.starts == 1 })
+        c.handle(.stoppedRecording)
+        suite.expectEqual(c.state, .transcribing)
+        c.stop()
+        recorder.completeStart()
+        try? await Task.sleep(for: .milliseconds(40))
         suite.expectEqual(await engine.transcriptions, 0)
+        suite.expectEqual(recorder.finishes, 0)
         suite.expectEqual(c.state, .idle)
     }
 }

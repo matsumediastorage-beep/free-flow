@@ -7,8 +7,8 @@ import Foundation
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     func entries(_ n: Int) -> [DictationEntry] { (0..<n).map {
         DictationEntry(createdAt: now.addingTimeInterval(-Double($0) * 600), rawText: "r", finalText: "Dictation \($0)", audioDuration: 1, appName: nil) } }
-    func model(_ e: [DictationEntry], missing: [Permission] = [], ready: Bool = true) -> MenuModel {
-        MenuModel(missing: missing, isReady: ready, hotkeyName: "Left Shift", state: .idle, handsFree: false, entries: e) }
+    func model(_ e: [DictationEntry], missing: [Permission] = [], readiness: Readiness = .ready, handsFree: Bool = false) -> MenuModel {
+        MenuModel(missing: missing, readiness: readiness, hotkeyName: "Left Shift", handsFree: handsFree, entries: e) }
     await suite.test("the menu offers the last dictation and the three before it") {
         let e = entries(5), items = model(e.shuffled()).items
         suite.expectEqual(items, [.note("Ready · hold Left Shift to dictate"), .separator, .copyLast, .pasteLast, .recentHeading,
@@ -22,16 +22,35 @@ import Foundation
         suite.expectEqual(model([]).items, [.note("Ready · hold Left Shift to dictate"), .separator, .open, .separator, .quit])
     }
     await suite.test("the status lines are the ones the menu has today") {
-        suite.expectEqual(Array(model([], ready: false).items.prefix(1)), [.note("Hold Left Shift to dictate")])
-        suite.expectEqual(Array(model([], missing: [.accessibility, .microphone]).items.prefix(3)),
-            [.note("Setup needed — 2 permissions"), .grant(.accessibility), .grant(.microphone)])
-        let loading = MenuModel(missing: [], isReady: false, hotkeyName: "Left Shift", state: .preparing(.loading(0.4)), handsFree: true, entries: [])
-        suite.expectEqual(Array(loading.items.prefix(3)), [.note("Hold Left Shift to dictate"), .note("Loading speech model… 40%"), .note("Hands-free mode on")])
+        suite.expectEqual(Array(model([], missing: [.accessibility, .microphone]).items.prefix(4)),
+            [.note("Setup needed — 2 permissions"), .grant(.accessibility), .grant(.microphone), .separator])
+        let loading = model([], readiness: .loading(.loading(0.4)), handsFree: true)
+        suite.expectEqual(Array(loading.items.prefix(3)), [.note("Loading speech model… 40%"), .note("Hands-free mode on"), .separator])
+    }
+    await suite.test("after a load that failed, the menu says so and how to try again") {
+        suite.expectEqual(Array(model([], readiness: .failed).items.prefix(3)),
+            [.note("The speech model didn't load"), .note("Hold Left Shift to try again"), .separator])
+        // No key to hold until the permissions are granted.
+        suite.expectEqual(Array(model([], missing: [.microphone], readiness: .failed).items.prefix(4)),
+            [.note("Setup needed — 1 permission"), .grant(.microphone), .note("The speech model didn't load"), .separator])
     }
     await suite.test("the menu says when the model is warming up, and counts one permission in the singular") {
-        let warming = MenuModel(missing: [], isReady: false, hotkeyName: "Left Shift", state: .preparing(.warming), handsFree: false, entries: [])
-        suite.expectEqual(Array(warming.items.prefix(3)), [.note("Hold Left Shift to dictate"), .note("Getting the speech model ready…"), .separator])
+        let warming = model([], readiness: .loading(.warming))
+        suite.expectEqual(Array(warming.items.prefix(2)), [.note("Getting the speech model ready…"), .separator])
         suite.expectEqual(model([], missing: [.microphone]).items.first, .note("Setup needed — 1 permission"))
+    }
+    await suite.test("the menu explains a load that is taking long, and never invites a hold that cannot record") {
+        let long = model([], readiness: .loading(.takingLong))
+        suite.expectEqual(Array(long.items.prefix(4)), [.note("Getting the speech model ready…"),
+            .note("A new version takes a few minutes, once."), .note("Keep Dictate open."), .separator])
+        // Whatever the pill is showing at the time: the menu is told of the
+        // load itself, so a notice over the pill cannot bring the invitation back.
+        for phase in [PreparePhase.loading(0.4), .warming, .takingLong] {
+            for case .note(let text) in model([], readiness: .loading(phase)).items {
+                suite.expect(!text.contains("Left Shift"), "\(phase): \(text)")
+                suite.expect(text.count <= MenuModel.titleLimit, "too wide for the menu: \(text)")
+            }
+        }
     }
     await suite.test("a menu title is one line of at most 48 characters a person sees") {
         suite.expectEqual(MenuModel.title(for: "Short one."), "Short one.")

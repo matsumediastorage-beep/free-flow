@@ -1,6 +1,14 @@
 import AppKit
 import SwiftUI
 
+/// Whether the pill is on screen for a state.
+enum PillPresence: Equatable {
+    case shown
+    case hidden
+    /// Hidden after a beat, so a quick idle blip between stages doesn't flicker.
+    case hiddenAfterPause
+}
+
 /// Shows and hides the overlay pill in step with the dictation state.
 @MainActor
 final class OverlayController {
@@ -30,22 +38,35 @@ final class OverlayController {
         }
     }
 
+    nonisolated static func presence(
+        for state: DictationState, showsModelLoading: Bool
+    ) -> PillPresence {
+        switch state {
+        case .idle: return .hiddenAfterPause
+        // Minutes, during which the person has to know to wait and not to
+        // quit. Worth the pill however the launch began.
+        case .preparing(.takingLong): return .shown
+        case .preparing where !showsModelLoading: return .hidden
+        case .starting, .listening, .transcribing, .polishing, .finished, .failed, .preparing:
+            return .shown
+        }
+    }
+
     private func apply(_ state: DictationState) {
         hideTask?.cancel()
 
-        switch state {
-        case .idle:
-            // Brief delay so a quick idle blip between stages doesn't flicker.
+        switch Self.presence(for: state, showsModelLoading: showsModelLoading) {
+        case .hiddenAfterPause:
             hideTask = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled else { return }
                 self?.panel.dismiss()
             }
 
-        case .preparing where !showsModelLoading:
+        case .hidden:
             panel.dismiss()
 
-        case .starting, .listening, .transcribing, .polishing, .finished, .failed, .preparing:
+        case .shown:
             let wasVisible = panel.isVisible
             // Resize to fit the current content before showing.
             panel.contentView?.layoutSubtreeIfNeeded()

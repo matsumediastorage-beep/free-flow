@@ -31,13 +31,37 @@ enum Panel: String, CaseIterable, Identifiable {
 
 /// Everything the sidebar shows besides the screens themselves.
 struct SidebarState {
-    var isReady: Bool
+    var readiness: Readiness
     var hotkeyName: String
     var missing: [Permission]
     /// The release number, or "" when the app isn't running from a bundle.
     var version: String
     /// Drawn in place of the app's own icon.
     var logo: NSImage? = nil
+
+    var statusTitle: String {
+        switch readiness {
+        case .ready: return "Ready"
+        case .loading: return "Getting ready…"
+        case .failed: return "Not ready"
+        }
+    }
+
+    /// The line under the status: what to do now. The key is named only
+    /// where holding it would do something.
+    var statusDetail: String {
+        switch readiness {
+        case .ready: return "Hold \(hotkeyName) to talk"
+        case .loading(.loading): return "Downloading the speech model. \(SetupCopy.keepOpen)"
+        case .loading(.warming): return "Dictation works once this says Ready."
+        case .loading(.takingLong): return "\(SetupCopy.reason) \(SetupCopy.keepOpen)"
+        case .failed:
+            // Without the permissions the key isn't listened for at all.
+            return missing.isEmpty
+                ? "The speech model didn't load. Hold \(hotkeyName) to try again."
+                : "The speech model didn't load."
+        }
+    }
 
     var versionLine: String? {
         version.isEmpty ? nil : "Version \(version)"
@@ -197,21 +221,31 @@ struct SidebarView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var statusColor: Color {
+        switch state.readiness {
+        case .ready: return Theme.ready
+        case .loading: return Theme.textTertiary
+        case .failed: return Theme.warning
+        }
+    }
+
     private var footer: some View {
         VStack(alignment: .leading, spacing: 0) {
             Hairline()
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(state.isReady ? Theme.ready : Theme.textTertiary)
+                        .fill(statusColor)
                         .frame(width: 7, height: 7)
-                    Text(state.isReady ? "Ready" : "Getting ready…")
+                    Text(state.statusTitle)
                         .font(Theme.ui(12, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                 }
-                Text("Hold \(state.hotkeyName) to talk")
+                Text(state.statusDetail)
                     .font(Theme.ui(11.5))
                     .foregroundStyle(Theme.textTertiary)
+                    // The long wait's line wraps, and must not be cut short.
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 12)
             .padding(.horizontal, 8)

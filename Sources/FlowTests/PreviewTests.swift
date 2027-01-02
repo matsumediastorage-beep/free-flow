@@ -294,9 +294,10 @@ func registerPreviewTests(_ suite: TestSuite) async {
 
     await suite.test("the catalog holds every picture the design lists") {
         suite.expectEqual(SnapshotCatalog.all(icon: nil).map(\.name).sorted(), [
-            "components", "history", "history-no-results", "home", "home-empty", "home-long", "home-min",
+            "components", "history", "history-no-results", "home", "home-empty", "home-getting-ready", "home-load-failed", "home-long", "home-min",
             "home-rename-note", "pill-failed", "pill-finished", "pill-hands-free", "pill-listening", "pill-loading", "pill-polishing",
-            "pill-reduce-transparency", "pill-starting", "pill-transcribing", "pill-warming",
+            "pill-ready", "pill-reduce-transparency", "pill-starting", "pill-still-getting-ready", "pill-taking-long",
+            "pill-transcribing", "pill-warming",
             "settings-claude-no-key", "settings-cleanup-off", "settings-min", "settings-on-device",
             "settings-on-device-unavailable", "setup", "sidebar-finish-setup", "words", "words-cleanup-off"])
     }
@@ -506,13 +507,44 @@ func registerPreviewTests(_ suite: TestSuite) async {
             [
                 "pill-listening", "pill-hands-free", "pill-starting", "pill-transcribing",
                 "pill-polishing", "pill-finished", "pill-failed", "pill-loading", "pill-warming",
+                "pill-taking-long", "pill-still-getting-ready", "pill-ready",
                 "pill-reduce-transparency",
             ])
     }
 
+    await suite.test("the sidebar invites a hold only when one would work, and says what a long wait is") {
+        var sidebar = SidebarState(readiness: .ready, hotkeyName: "Left Shift", missing: [], version: "")
+        suite.expectEqual(sidebar.statusTitle, "Ready")
+        suite.expectEqual(sidebar.statusDetail, "Hold Left Shift to talk")
+        sidebar.readiness = .loading(.warming)
+        suite.expectEqual(sidebar.statusTitle, "Getting ready…")
+        suite.expectEqual(sidebar.statusDetail, "Dictation works once this says Ready.")
+        sidebar.readiness = .loading(.loading(0.4))
+        suite.expectEqual(sidebar.statusTitle, "Getting ready…")
+        suite.expectEqual(sidebar.statusDetail, "Downloading the speech model. Keep Dictate open.")
+        sidebar.readiness = .loading(.takingLong)
+        suite.expectEqual(sidebar.statusTitle, "Getting ready…")
+        suite.expectEqual(
+            sidebar.statusDetail,
+            "The first launch of a new version takes a few minutes. Keep Dictate open.")
+        // Nothing is loading, so nothing will turn to Ready by waiting.
+        sidebar.readiness = .failed
+        suite.expectEqual(sidebar.statusTitle, "Not ready")
+        suite.expectEqual(
+            sidebar.statusDetail, "The speech model didn't load. Hold Left Shift to try again.")
+        // Until the permissions are granted the key does nothing, so it is
+        // not offered as the way out.
+        sidebar.missing = [.accessibility]
+        suite.expectEqual(sidebar.statusDetail, "The speech model didn't load.")
+    }
+
+    await suite.test("the window draws the long wait and the failed load in the sidebar without cutting them short") {
+        expectSnapshots(suite, ["home-getting-ready", "home-load-failed"])
+    }
+
     await suite.test("the sidebar leaves the version line out when there is no version") {
         suite.expectEqual(SampleData.sidebar().versionLine, "Version 0.4.0")
-        suite.expectEqual(SidebarState(isReady: true, hotkeyName: "Left Shift", missing: [], version: "").versionLine, nil)
+        suite.expectEqual(SidebarState(readiness: .ready, hotkeyName: "Left Shift", missing: [], version: "").versionLine, nil)
     }
 }
 

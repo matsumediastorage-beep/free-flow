@@ -9,7 +9,10 @@ func registerPillTests(_ suite: TestSuite) async {
 
     await suite.test("the pill shows its light while working, brightest while listening") {
         suite.expectEqual(PillView.indicator(for: .listening), .orb(bright: true))
-        for state in [DictationState.starting, .transcribing, .polishing, .preparing(.warming), .preparing(.loading(0.4))] {
+        for state in [
+            DictationState.starting, .transcribing, .polishing, .preparing(.warming),
+            .preparing(.loading(0.4)), .preparing(.takingLong),
+        ] {
             suite.expectEqual(PillView.indicator(for: state), .orb(bright: false))
         }
         suite.expectEqual(PillView.indicator(for: .finished("ok")), .checkmark)
@@ -17,8 +20,68 @@ func registerPillTests(_ suite: TestSuite) async {
         suite.expectEqual(PillView.indicator(for: .idle), .nothing)
     }
 
+    await suite.test("the pill stays away for a quick load and comes out for a long one") {
+        func presence(_ state: DictationState, firstRun: Bool) -> PillPresence {
+            OverlayController.presence(for: state, showsModelLoading: firstRun)
+        }
+        // An ordinary launch: the model is on disk and loads in seconds.
+        suite.expectEqual(presence(.preparing(.warming), firstRun: false), .hidden)
+        suite.expectEqual(presence(.preparing(.loading(0.4)), firstRun: false), .hidden)
+        // Minutes, and the person has to know to wait and not to quit.
+        suite.expectEqual(presence(.preparing(.takingLong), firstRun: false), .shown)
+        // A first run shows its download from the start.
+        for phase in [PreparePhase.loading(0.4), .warming, .takingLong] {
+            suite.expectEqual(presence(.preparing(phase), firstRun: true), .shown)
+        }
+        for firstRun in [false, true] {
+            suite.expectEqual(presence(.idle, firstRun: firstRun), .hiddenAfterPause)
+            for state in [
+                DictationState.starting, .listening, .transcribing, .polishing, .finished("ok"),
+                .failed("no"),
+            ] {
+                suite.expectEqual(presence(state, firstRun: firstRun), .shown, "\(state)")
+            }
+        }
+    }
+
+    await suite.test("what the pill says about a wait is one thought, said the same way everywhere") {
+        let reason = "The first launch of a new version takes a few minutes."
+        suite.expectEqual(SetupCopy.reason, reason)
+        suite.expectEqual(SetupCopy.pill, "Getting ready. \(reason) Keep Dictate open.")
+        suite.expectEqual(SetupCopy.stillGettingReady(long: true), "Still getting ready. \(reason)")
+        // True whether the wait turns out to be seconds or minutes, and says
+        // where to look for the end of it.
+        suite.expectEqual(
+            SetupCopy.stillGettingReady(long: false), "Still getting ready. It will say Ready here.")
+        suite.expectEqual(SetupCopy.ready(hotkeyName: "Fn"), "Ready. Hold Fn to talk.")
+    }
+
     // Makes a panel, though it never goes on screen.
     guard !skipRendering else { return }
+
+    await suite.test("every message about the wait fits in the pill's two lines") {
+        let font = Theme.uiNSFont(13, weight: .medium)
+        let line = font.ascender - font.descender + font.leading
+        func lines(_ text: String, width: CGFloat) -> CGFloat {
+            let box = (text as NSString).boundingRect(
+                with: NSSize(width: width, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+            return (box.height / line).rounded()
+        }
+        for text in [
+            SetupCopy.pill, SetupCopy.stillGettingReady(long: true),
+            SetupCopy.stillGettingReady(long: false),
+        ] {
+            // Ten narrower than the 300 the pill allows, for a Mac that measures wider.
+            suite.expect(lines(text, width: 290) <= 2, "\(lines(text, width: 290)) lines: \(text)")
+        }
+        let size = pillFittingSize(.preparing(.takingLong))
+        let room = PillView.shadowRoom.top + 10 + 2 * line + 10 + PillView.shadowRoom.bottom
+        suite.expect(size.height >= room, "\(size.height) tall, and two lines need \(room)")
+        // The light, the bars, and no more than 300 of words.
+        let limit = pillFittingSize(.idle).width + 24 + 10 + 75 + 10 + 300
+        suite.expect(size.width <= limit + 5, "\(size.width) wide, and the limit is \(limit)")
+    }
 
     await suite.test("the pill stays 72 above the bottom, with clear room around it for its shadow") {
         let origin = OverlayPanel.origin(in: NSRect(x: 100, y: 50, width: 1440, height: 800), size: NSSize(width: 300, height: 124))

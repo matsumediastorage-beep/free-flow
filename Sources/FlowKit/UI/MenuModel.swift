@@ -23,16 +23,15 @@ struct MenuModel: Equatable {
 
     init(
         missing: [Permission],
-        isReady: Bool,
+        readiness: Readiness,
         hotkeyName: String,
-        state: DictationState,
         handsFree: Bool,
         entries: [DictationEntry]
     ) {
         items =
             Self.status(
-                missing: missing, isReady: isReady, hotkeyName: hotkeyName,
-                state: state, handsFree: handsFree)
+                missing: missing, readiness: readiness, hotkeyName: hotkeyName,
+                handsFree: handsFree)
             + [.separator]
             + Self.dictations(entries)
             + [.open, .separator, .quit]
@@ -46,26 +45,31 @@ struct MenuModel: Equatable {
     }
 
     private static func status(
-        missing: [Permission], isReady: Bool, hotkeyName: String,
-        state: DictationState, handsFree: Bool
+        missing: [Permission], readiness: Readiness, hotkeyName: String, handsFree: Bool
     ) -> [Item] {
         var items: [Item] = []
-        if missing.isEmpty {
-            items.append(
-                .note(isReady ? "Ready · hold \(hotkeyName) to dictate" : "Hold \(hotkeyName) to dictate"))
-        } else {
+        if !missing.isEmpty {
             items.append(
                 .note("Setup needed — \(missing.count) permission\(missing.count == 1 ? "" : "s")"))
             items += missing.map(Item.grant)
         }
 
-        switch state {
-        case .preparing(.loading(let fraction)):
+        // Told of the model itself, not of what the pill shows: a notice over
+        // the pill must not bring back an invitation to hold the key. And the
+        // key is named only where holding it would do something.
+        switch readiness {
+        case .ready:
+            if missing.isEmpty { items.append(.note("Ready · hold \(hotkeyName) to dictate")) }
+        case .loading(.loading(let fraction)):
             items.append(.note("Loading speech model… \(Int(fraction * 100))%"))
-        case .preparing(.warming):
+        case .loading(.warming):
             items.append(.note("Getting the speech model ready…"))
-        default:
-            break
+        case .loading(.takingLong):
+            items.append(.note("Getting the speech model ready…"))
+            items += SetupCopy.menu.map(Item.note)
+        case .failed:
+            items.append(.note("The speech model didn't load"))
+            if missing.isEmpty { items.append(.note("Hold \(hotkeyName) to try again")) }
         }
         if handsFree {
             items.append(.note("Hands-free mode on"))

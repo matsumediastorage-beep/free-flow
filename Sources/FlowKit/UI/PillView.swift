@@ -177,6 +177,12 @@ struct PillView: View {
             WorkingWaveform(reduceMotion: isStill, quiet: true)
             caption("Getting ready")
 
+        case .preparing(.takingLong):
+            WorkingWaveform(reduceMotion: isStill, quiet: true)
+            WrappingWidth(limit: 300) {
+                message(SetupCopy.pill).lineLimit(2)
+            }
+
         case .idle:
             EmptyView()
         }

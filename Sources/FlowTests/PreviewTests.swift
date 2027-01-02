@@ -517,6 +517,16 @@ func registerPreviewTests(_ suite: TestSuite) async {
         suite.expect(
             ViewRenderer.isClose(body, Palette.pillMic, tolerance: 6),
             String(format: "%06X where the microphone's body should be", body))
+        // The cradle curves under the body: on it to the lower right, and
+        // nothing where it would be if it curved over.
+        let cradle = ViewRenderer.hex(rep, x: Int(left + 14), y: Int(top + 13))
+        suite.expect(
+            ViewRenderer.isClose(cradle, Palette.pillAccent, tolerance: 10),
+            String(format: "%06X where the cradle should be", cradle))
+        let above = ViewRenderer.hex(rep, x: Int(left + 14), y: Int(top + 5))
+        suite.expect(
+            !ViewRenderer.isClose(above, Palette.pillAccent, tolerance: 40),
+            String(format: "%06X above the cradle, beside the body", above))
         // Past the microphone, along the middle: each bar is one run of its colour.
         var runs = 0, inBar = false
         for x in Int(left + 24)..<Int(left + 24 + 60) {
@@ -547,6 +557,11 @@ func registerPreviewTests(_ suite: TestSuite) async {
         suite.expect(
             !ViewRenderer.isClose(empty, Palette.pillAccent, tolerance: 40),
             String(format: "%06X in the empty part of the bar", empty))
+        // The rest of the bar is a track, a little lighter than the capsule.
+        let capsule = ViewRenderer.hex(rep, x: Int(left + 20 + 9 + 70), y: Int(top + 3))
+        suite.expect(
+            !ViewRenderer.isClose(empty, capsule, tolerance: 12),
+            String(format: "no track: %06X on %06X", empty, capsule))
     }
 
     await suite.test("the pill draws in every state") {

@@ -31,7 +31,10 @@ func registerPillTests(_ suite: TestSuite) async {
             suite.expect(false, "the icon's artwork could not be read")
             return
         }
-        suite.expect(sample.saturationComponent > 0.05, "sampled off the microphone")
+        // Lit and tinted: the microphone, and not the dark button behind it.
+        suite.expect(
+            sample.saturationComponent > 0.05 && sample.brightnessComponent > 0.8,
+            "sampled off the microphone")
         let iconHue = sample.hueComponent * 360
         for (name, hex) in [
             ("microphone", Palette.pillMic), ("bars and lines", Palette.pillAccent),

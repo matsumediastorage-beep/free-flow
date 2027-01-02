@@ -13,9 +13,9 @@ enum PillIndicator: Equatable {
 /// Design notes, since this is the one piece of the app you see every time:
 ///
 ///  * **Small and dark, always.** A near-black glass capsule with the app
-///    icon's microphone lit inside it, and nothing on it that is not the
-///    icon's purple. Dark reads over any window, light or dark mode, and
-///    small means it never covers what you're writing.
+///    icon's microphone lit inside it, and its bars and marks in the icon's
+///    purple. Dark reads over any window, light or dark mode, and small means
+///    it never covers what you're writing.
 ///  * **One object changing its mind.** Every state renders into the same
 ///    capsule and it resizes with a spring, so listening → polishing → done
 ///    reads as one thing progressing, not a series of popups.
@@ -65,8 +65,8 @@ struct PillView: View {
         .frame(minHeight: 40)
         .background { capsule }
         .padding(Self.shadowRoom)
-        // The window's preference alone leaves the progress bar's track light
-        // on a Light Mac.
+        // Dark whatever the Mac is set to: the material behind the capsule
+        // follows the colour scheme.
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
         .animation(transition, value: state)
@@ -248,8 +248,8 @@ private struct PillProgress: View {
 
 // MARK: - The microphone
 
-/// The app icon's microphone, drawn as lines so it stays sharp at the pill's
-/// size: a capsule, the cradle under it, and a short stem.
+/// The app icon's microphone, drawn as plain shapes so it stays sharp at the
+/// pill's size: a capsule, the cradle under it, and a short stem.
 struct MicGlyph: View {
     /// Fully lit while it listens, dimmer while it works.
     let bright: Bool

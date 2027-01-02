@@ -35,8 +35,8 @@ struct SetupContent: View {
             Spacer(minLength: 0)
             footer
         }
-        .padding(.horizontal, 26)
-        .padding(.top, 28)
+        .padding(.horizontal, 48)
+        .padding(.top, 36)
         .padding(.bottom, 20)
         .frame(width: 500, height: 470)
         .background(Theme.windowBase)

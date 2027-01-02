@@ -295,6 +295,24 @@ func registerPreviewTests(_ suite: TestSuite) async {
 
     await suite.test("the setup sheet draws, and stays dark in a Light process") { expectSnapshots(suite, ["setup"]) }
 
+    await suite.test("the setup sheet keeps the screens' padding, 36 at the top and 48 at the sides") {
+        let logo = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
+            NSColor.white.setFill(); rect.fill(); return true }
+        let sheet = SetupContent(
+            missing: Permission.allCases, logo: logo, onOpen: { _ in }, onCheckAgain: {}, onDone: {})
+        let rep = ViewRenderer.bitmap(sheet, size: CGSize(width: 500, height: 470))
+        // The logo fills its 40-point square, which is the first thing in the sheet.
+        let down = (0..<470).first { ViewRenderer.hex(rep, x: 68, y: $0) != Palette.windowBase }
+        let across = (0..<500).first { ViewRenderer.hex(rep, x: $0, y: 56) != Palette.windowBase }
+        suite.expectEqual(down, 36)
+        suite.expectEqual(across, 48)
+        // The main button ends where the rows do.
+        let end = (0..<500).last { x in
+            (400..<470).contains { ViewRenderer.hex(rep, x: x, y: $0) != Palette.windowBase }
+        }
+        suite.expectEqual(end, 451)
+    }
+
     await suite.test("a picture of the pill is as wide as the live pill") {
         guard let snapshot = SnapshotCatalog.all(icon: nil).first(where: { $0.name == "pill-finished" })
         else {

@@ -184,7 +184,7 @@ struct HistoryRow: View {
                 Text(app)
             }
             Text("·")
-            Text("\(entry.wordCount) words")
+            Text(Self.words(entry.wordCount))
             if fixes > 0 {
                 Button {
                     withAnimation(.snappy(duration: 0.2)) { showsChanges.toggle() }
@@ -202,6 +202,10 @@ struct HistoryRow: View {
         }
         .font(Theme.ui(11.5))
         .foregroundStyle(Theme.textTertiary)
+    }
+
+    static func words(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "word" : "words")"
     }
 
     private var time: String {

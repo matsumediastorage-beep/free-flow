@@ -22,4 +22,7 @@ import Foundation
         suite.expectEqual(groups("blare").flatMap(\.entries).count, 1)
         suite.expectEqual(groups("zebra"), [])
     }
+    await suite.test("a History row counts one word in the singular") {
+        suite.expectEqual([0, 1, 2].map(HistoryRow.words), ["0 words", "1 word", "2 words"])
+    }
 }

@@ -42,6 +42,9 @@ await registerPillTests(suite)
 print("\nMenu bar")
 await registerMenuModelTests(suite)
 
+print("\nOne copy at a time")
+await registerSingleInstanceTests(suite)
+
 print("\nWindow")
 await registerWindowTests(suite)
 

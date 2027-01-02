@@ -14,6 +14,7 @@ enum FlowMain {
     private static let delegate = AppDelegate()
 
     static func main() {
+        AppDelegate.prepareToLaunch()  // Before the first use of `delegate`, which opens the history.
         let app = NSApplication.shared
         app.delegate = delegate
         // The real policy is applied from the user's setting in

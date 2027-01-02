@@ -210,3 +210,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 }
+
+extension AppDelegate {
+    /// Quits any other running copy of the app.
+    ///
+    /// Call once, as the first line of `main()`, before the delegate (and so the
+    /// history store) exists: the store must not read the file while an older
+    /// copy can still write it.
+    @MainActor public static func prepareToLaunch() {
+        guard SingleInstance.shouldGuard(ownBundleID: Bundle.main.bundleIdentifier) else { return }
+        SingleInstance.quitOthers(
+            among: NSRunningApplication.runningApplications(
+                withBundleIdentifier: SingleInstance.bundleID),
+            ownPID: getpid())
+    }
+}

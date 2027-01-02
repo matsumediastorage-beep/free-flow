@@ -216,12 +216,27 @@ chmod +x "$BROKEN_CP/cp"
 # the old copy has been moved aside: the worst moment for anything to go wrong.
 # With MV_MODE=interrupt it also stops the installer there, as Ctrl-C would;
 # with interrupt-twice a second one arrives while the installer is cleaning up.
+# Two modes interrupt elsewhere. interrupt-between: with Dictate.app already
+# moved aside, as Flow.app is about to be (it notes that it saw the first one
+# there). interrupt-landed: just after the new copy arrived in its place.
 BROKEN_MV="$WORK/broken-mv"
 mkdir -p "$BROKEN_MV"
 cat > "$BROKEN_MV/mv" <<'EOF'
 #!/bin/bash
+if [[ "${MV_MODE:-fail}" == "interrupt-between" ]]; then
+  case "${2:-}" in
+    *.Flow.previous.*)
+      ls -d "$(dirname "$2")"/.Dictate.previous.* > "$(dirname "$0")/already-aside" 2>/dev/null
+      kill -TERM "$PPID"
+      exit 1 ;;
+  esac
+fi
 case "${1:-}" in
   *.Flow.installing.*|*.Dictate.installing.*)
+    if [[ "${MV_MODE:-fail}" == "interrupt-landed" ]]; then
+      /bin/mv "$@" && kill -TERM "$PPID"
+      exit
+    fi
     [[ "${MV_MODE:-fail}" == "fail" ]] || kill -TERM "$PPID"
     exit 1 ;;
   *.Flow.previous.*|*.Dictate.previous.*)
@@ -314,6 +329,7 @@ check "  and /Applications beside the override is refused"      not folder_overr
 check "  and so is /applications in lower case"                 not folder_override_ok "$(guard_sample 'rm -rf "/applications/Flow.app"')"
 check "  and so is Applications/ with no leading slash"         not folder_override_ok "$(guard_sample 'cd / && rm -rf Applications/Flow.app')"
 check "  and so is unsetting the override"                      not folder_override_ok "$(guard_sample 'unset FREE_FLOW_APPS_DIR')"
+check "  and so is assigning it"                                not folder_override_ok "$(guard_sample 'FREE_FLOW_APPS_DIR=""')"
 
 # --- install.sh ---------------------------------------------------------------
 
@@ -443,6 +459,7 @@ RUNNING="$(start_app "$DEST" Dictate)"
 run_install_as "$DEST" "$WORK/dictate.zip" Dictate; STATUS=$?
 check "Dictate replaces a running Dictate.app, as every later update will" is_eq "$STATUS $(marker_of "$DEST" Dictate)" "0 new"
 check "  and the old copy was stopped"                 not is_running "$RUNNING"
+check "  and it was asked to quit by its own location" grep -qF -- "$DEST/Dictate.app" "$OSASCRIPT_CALLS"
 check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
 
 DEST="$(fresh_dest dictate-copy-fails)"
@@ -477,6 +494,14 @@ check "a Flow download still installs as Flow.app"     is_eq "$STATUS $(marker_o
 check "  and is not announced as Dictate"              not grep -q "Dictate" "$LOG"
 check "  and its closing hint still says Dashboard"    grep -q "Dashboard > Settings" "$LOG"
 
+DEST="$(fresh_dest flow-beside-someone-elses-dictate)"
+make_app "$DEST" com.example.something-else theirs /usr/bin/true Dictate
+cp -R "$DEST/Dictate.app" "$WORK/theirs-before.app"
+run_install "$DEST" "$WORK/good.zip"; STATUS=$?
+check "a Flow download installs beside another product's Dictate.app" is_eq "$STATUS $(marker_of "$DEST")" "0 new"
+check "  which is exactly as it was"                   diff -r "$WORK/theirs-before.app" "$DEST/Dictate.app"
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
 DEST="$(fresh_dest flow-onto-dictate)"
 make_app "$DEST" com.matsumedia.flow old-dictate /usr/bin/true Dictate
 run_install "$DEST" "$WORK/good.zip"; STATUS=$?
@@ -498,10 +523,26 @@ check "an interrupted swap with two old bundles stops" is_eq "$STATUS" 130
 check "  and both are back under their own names"      is_eq "$(marker_of "$DEST") $(marker_of "$DEST" Dictate)" "old old-dictate"
 check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
 
+DEST="$(fresh_dest dictate-interrupted-between)"
+make_app "$DEST" com.matsumedia.flow old; make_app "$DEST" com.matsumedia.flow old-dictate /usr/bin/true Dictate
+MV_MODE=interrupt-between run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_MV"; STATUS=$?
+check "an interruption between moving the two old bundles aside stops the install" is_eq "$STATUS" 130
+check "  and it came with the first one already moved"  test -s "$BROKEN_MV/already-aside"
+check "  and both are back under their own names"      is_eq "$(marker_of "$DEST") $(marker_of "$DEST" Dictate)" "old old-dictate"
+check "  and nothing else is left in the folder"       is_eq "$(leftovers "$DEST")" 0
+
+DEST="$(fresh_dest dictate-interrupted-landed)"
+make_app "$DEST" com.matsumedia.flow old; make_app "$DEST" com.matsumedia.flow old-dictate /usr/bin/true Dictate
+MV_MODE=interrupt-landed run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_MV"; STATUS=$?
+check "an interruption as the new app lands stops the install" is_eq "$STATUS" 130
+check "  and the new app is in place"                  is_eq "$(marker_of "$DEST" Dictate)" new
+check "  and no old bundle or leftover remains"        is_eq "$(test -e "$DEST/Flow.app"; echo $?) $(leftovers "$DEST")" "1 0"
+
 DEST="$(fresh_dest dictate-interrupted-after-swap)"
 make_app "$DEST" com.matsumedia.flow old
-run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_RM"
-check "an interruption after the swap leaves exactly one app, the new one" is_eq "$(marker_of "$DEST" Dictate) $(test -e "$DEST/Flow.app"; echo $?) $(leftovers "$DEST")" "new 1 0"
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_RM"; STATUS=$?
+check "an interruption after the swap stops the install" is_eq "$STATUS" 130
+check "  and leaves exactly one app, the new one"      is_eq "$(marker_of "$DEST" Dictate) $(test -e "$DEST/Flow.app"; echo $?) $(leftovers "$DEST")" "new 1 0"
 
 DEST="$(fresh_dest someone-elses-dictate)"
 make_app "$DEST" com.example.something-else theirs /usr/bin/true Dictate

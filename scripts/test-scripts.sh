@@ -626,7 +626,7 @@ make_app "$DEST" com.example.something-else theirs /usr/bin/true Dictate
 run_install_as "$DEST" "$WORK/dictate.zip" Dictate; STATUS=$?
 check "another product's Dictate.app is never replaced" not is_eq "$STATUS" 0
 check "  and it is untouched"                          is_eq "$(marker_of "$DEST" Dictate) $(leftovers "$DEST")" "theirs 0"
-check "  and the installer says a different app is there" grep -q "different app" "$LOG"
+check "  and the installer says a different app is there, and what to do" grep -qF "A different app is already at $DEST/Dictate.app. Nothing was changed. Move or rename that app, then run this again." "$LOG"
 
 DEST="$(fresh_dest default-name)"
 run_install_default "$DEST" "$WORK/dictate.zip"; STATUS=$?

@@ -217,7 +217,7 @@ if [[ "$BUNDLE" == "Flow.app" && "$(bundle_id "$APP_DIR/Dictate.app")" == "$BUND
 fi
 # Dictate is a common name. Another product's app is never replaced.
 if [[ "$BUNDLE" == "Dictate.app" && -e "$APP" && "$(bundle_id "$APP")" != "$BUNDLE_ID" ]]; then
-  fail "A different app is already at $APP. Nothing was changed."
+  fail "A different app is already at $APP. Nothing was changed. Move or rename that app, then run this again."
 fi
 
 [[ ! -e "$APP" ]] || OLD+=("$APP")

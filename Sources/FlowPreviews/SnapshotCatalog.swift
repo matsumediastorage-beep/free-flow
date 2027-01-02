@@ -17,10 +17,18 @@ struct Snapshot {
 enum SnapshotCatalog {
     /// `icon` is the app icon, for the screens that show the logo.
     static func all(icon: NSImage?) -> [Snapshot] {
-        [
+        var unfinished = SampleData.sidebar(missing: [.accessibility, .microphone])
+        unfinished.logo = icon
+        return [
             Snapshot(
                 name: "components", size: CGSize(width: 600, height: 400),
-                view: AnyView(ComponentSheet(icon: icon).environment(\.colorScheme, .dark)))
+                view: AnyView(ComponentSheet(icon: icon).environment(\.colorScheme, .dark))),
+            Snapshot(
+                name: "sidebar-finish-setup", size: CGSize(width: 1120, height: 700),
+                view: AnyView(
+                    WindowLayout(
+                        sidebar: unfinished, selection: .constant(.home), onFinishSetup: {}
+                    ) { Color.clear })),
         ]
     }
 }

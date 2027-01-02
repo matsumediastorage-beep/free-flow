@@ -125,6 +125,21 @@ func registerPreviewTests(_ suite: TestSuite) async {
     }
 
     await suite.test("the shared pieces draw, and stay dark") { expectSnapshots(suite, ["components"]) }
+
+    await suite.test("the window frame draws, and stays dark in a Light process") {
+        expectSnapshots(suite, ["sidebar-finish-setup"])
+        let frame = WindowLayout(sidebar: SampleData.sidebar(), selection: .constant(.home), onFinishSetup: {}) { Color.clear }
+        let rep = ViewRenderer.bitmap(frame, size: CGSize(width: 1120, height: 700), process: .light)
+        suite.expect(ViewRenderer.isClose(ViewRenderer.hex(rep, x: 104, y: 400), Palette.sidebarBase), "sidebar background")
+        suite.expect(ViewRenderer.isClose(ViewRenderer.hex(rep, x: 700, y: 650), Palette.windowBase), "detail background")
+        suite.expect(ViewRenderer.isClose(ViewRenderer.hex(rep, x: 208, y: 400), Palette.hairline)
+            || ViewRenderer.isClose(ViewRenderer.hex(rep, x: 207, y: 400), Palette.hairline), "sidebar edge at 208")
+    }
+
+    await suite.test("the sidebar leaves the version line out when there is no version") {
+        suite.expectEqual(SampleData.sidebar().versionLine, "Version 0.4.0")
+        suite.expectEqual(SidebarState(isReady: true, hotkeyName: "Left Shift", missing: [], version: "").versionLine, nil)
+    }
 }
 
 /// Fails unless each name is in the catalog and its picture has no problems.

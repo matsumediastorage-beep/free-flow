@@ -31,6 +31,10 @@ enum SampleData {
         return settings
     }
 
+    static func sidebar(missing: [Permission] = []) -> SidebarState {
+        SidebarState(isReady: true, hotkeyName: "Left Shift", missing: missing, version: "0.4.0")
+    }
+
     /// Nine dictations, newest first: four today, two yesterday, three older,
     /// the last of them more than a week back.
     static func entries() -> [DictationEntry] {

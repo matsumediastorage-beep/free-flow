@@ -501,6 +501,54 @@ func registerPreviewTests(_ suite: TestSuite) async {
         suite.expect(abs(first + last + 1 - Int(snapshot.size.width)) <= 2, "centred: \(first) to \(last)")
     }
 
+    await suite.test("the listening pill draws the icon's microphone, then seven bars") {
+        guard let snapshot = SnapshotCatalog.all(icon: nil).first(where: { $0.name == "pill-listening" })
+        else {
+            suite.expect(false, "no snapshot named pill-listening")
+            return
+        }
+        let rep = ViewRenderer.bitmap(snapshot.view, size: snapshot.size)
+        let live = pillFittingSize(.listening)
+        // Where the capsule's content starts: the pill is centred in the picture.
+        let left = (snapshot.size.width - live.width) / 2 + PillView.shadowRoom.leading + 12
+        let top = (snapshot.size.height - live.height) / 2 + PillView.shadowRoom.top + 10
+        // The middle of the microphone's body, a third of the way down its 20.
+        let body = ViewRenderer.hex(rep, x: Int(left + 10), y: Int(top + 7))
+        suite.expect(
+            ViewRenderer.isClose(body, Palette.pillMic, tolerance: 6),
+            String(format: "%06X where the microphone's body should be", body))
+        // Past the microphone, along the middle: each bar is one run of its colour.
+        var runs = 0, inBar = false
+        for x in Int(left + 24)..<Int(left + 24 + 60) {
+            let isBar = ViewRenderer.isClose(
+                ViewRenderer.hex(rep, x: x, y: Int(top + 10)), Palette.pillAccent, tolerance: 10)
+            if isBar, !inBar { runs += 1 }
+            inBar = isBar
+        }
+        suite.expectEqual(runs, 7, "bars")
+    }
+
+    await suite.test("the download bar on the pill is the pill's purple too") {
+        guard let snapshot = SnapshotCatalog.all(icon: nil).first(where: { $0.name == "pill-loading" })
+        else {
+            suite.expect(false, "no snapshot named pill-loading")
+            return
+        }
+        let rep = ViewRenderer.bitmap(snapshot.view, size: snapshot.size)
+        let live = pillFittingSize(.preparing(.loading(0.4)))
+        let left = (snapshot.size.width - live.width) / 2 + PillView.shadowRoom.leading + 12
+        let top = (snapshot.size.height - live.height) / 2 + PillView.shadowRoom.top + 10
+        // Ten into the bar, which starts after the microphone and is 40% full.
+        let filled = ViewRenderer.hex(rep, x: Int(left + 20 + 9 + 10), y: Int(top + 10))
+        suite.expect(
+            ViewRenderer.isClose(filled, Palette.pillAccent, tolerance: 6),
+            String(format: "%06X in the filled part of the bar", filled))
+        let empty = ViewRenderer.hex(rep, x: Int(left + 20 + 9 + 70), y: Int(top + 10))
+        suite.expect(
+            !ViewRenderer.isClose(empty, Palette.pillAccent, tolerance: 40),
+            String(format: "%06X in the empty part of the bar", empty))
+    }
+
     await suite.test("the pill draws in every state") {
         expectSnapshots(
             suite,

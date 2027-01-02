@@ -7,17 +7,43 @@ import SwiftUI
 @MainActor
 func registerPillTests(_ suite: TestSuite) async {
 
-    await suite.test("the pill shows its light while working, brightest while listening") {
-        suite.expectEqual(PillView.indicator(for: .listening), .orb(bright: true))
+    await suite.test("the pill shows the microphone while working, brightest while listening") {
+        suite.expectEqual(PillView.indicator(for: .listening), .mic(bright: true))
         for state in [
             DictationState.starting, .transcribing, .polishing, .preparing(.warming),
             .preparing(.loading(0.4)), .preparing(.takingLong),
         ] {
-            suite.expectEqual(PillView.indicator(for: state), .orb(bright: false))
+            suite.expectEqual(PillView.indicator(for: state), .mic(bright: false))
         }
         suite.expectEqual(PillView.indicator(for: .finished("ok")), .checkmark)
         suite.expectEqual(PillView.indicator(for: .failed("no")), .warning)
         suite.expectEqual(PillView.indicator(for: .idle), .nothing)
+    }
+
+    await suite.test("the pill's colours are the purple of the microphone in the app icon") {
+        // Read off the icon's own artwork, a little above the middle of the
+        // microphone, where it is evenly lit.
+        guard let data = FileManager.default.contents(atPath: "Resources/artwork/app-icon-source.png"),
+            let icon = NSBitmapImageRep(data: data),
+            let sample = icon.colorAt(x: icon.pixelsWide / 2, y: Int(Double(icon.pixelsHigh) * 0.46))?
+                .usingColorSpace(.sRGB)
+        else {
+            suite.expect(false, "the icon's artwork could not be read")
+            return
+        }
+        suite.expect(sample.saturationComponent > 0.05, "sampled off the microphone")
+        let iconHue = sample.hueComponent * 360
+        for (name, hex) in [
+            ("microphone", Palette.pillMic), ("bars and lines", Palette.pillAccent),
+            ("glow", Palette.pillGlow),
+        ] {
+            let hue = Theme.nsColor(hex).hueComponent * 360
+            suite.expect(
+                abs(hue - iconHue) <= 6,
+                "\(name) is at hue \(Int(hue)), and the icon's microphone is at \(Int(iconHue))")
+        }
+        // Light enough to read as lit on the dark capsule.
+        suite.expect(Palette.contrast(Palette.pillAccent, Palette.pillTop) >= 6, "bars on the pill")
     }
 
     await suite.test("the pill stays away for a quick load and comes out for a long one") {
@@ -78,8 +104,8 @@ func registerPillTests(_ suite: TestSuite) async {
         let size = pillFittingSize(.preparing(.takingLong))
         let room = PillView.shadowRoom.top + 10 + 2 * line + 10 + PillView.shadowRoom.bottom
         suite.expect(size.height >= room, "\(size.height) tall, and two lines need \(room)")
-        // The light, the bars, and no more than 300 of words.
-        let limit = pillFittingSize(.idle).width + 24 + 10 + 75 + 10 + 300
+        // The microphone, the bars, and no more than 300 of words.
+        let limit = pillFittingSize(.idle).width + 20 + 9 + 39 + 9 + 300
         suite.expect(size.width <= limit + 5, "\(size.width) wide, and the limit is \(limit)")
     }
 
@@ -100,7 +126,7 @@ func registerPillTests(_ suite: TestSuite) async {
         suite.expect(size.height >= room, "\(size.height) tall, and two lines need \(room)")
         // The warning symbol is under 20 wide. Its exact width, like the text's,
         // is macOS's to decide, and this has to pass on other versions too.
-        let limit = pillFittingSize(.idle).width + 20 + 10 + 300
+        let limit = pillFittingSize(.idle).width + 20 + 9 + 300
         suite.expect(size.width <= limit, "\(size.width) wide, and the limit is \(limit)")
     }
 
@@ -111,15 +137,16 @@ func registerPillTests(_ suite: TestSuite) async {
             (string as NSString).size(
                 withAttributes: [.font: Theme.uiNSFont(13, weight: .medium)]).width
         }
-        let clear = PillView.shadowRoom.leading + 14 + 16 + PillView.shadowRoom.trailing
-        let gap: CGFloat = 10, orb: CGFloat = 24, bars: CGFloat = 75, symbol: CGFloat = 16
+        let clear = PillView.shadowRoom.leading + 12 + 14 + PillView.shadowRoom.trailing
+        // Seven bars of 3 with 3 between them.
+        let gap: CGFloat = 9, mic: CGFloat = 20, bars: CGFloat = 39, symbol: CGFloat = 16
         let long = String(repeating: "word ", count: 40)
         let widths: [(DictationState, CGFloat)] = [
             (.idle, clear),
-            (.listening, clear + orb + gap + bars),
-            (.transcribing, clear + orb + gap + bars + gap + text("Transcribing")),
+            (.listening, clear + mic + gap + bars),
+            (.transcribing, clear + mic + gap + bars + gap + text("Transcribing")),
             (.preparing(.loading(0.4)),
-                clear + orb + gap + 90 + gap + text("Downloading speech model · 40%")),
+                clear + mic + gap + 90 + gap + text("Downloading speech model · 40%")),
             (.finished("Sent the notes to Kenji."),
                 clear + symbol + gap + text("Sent the notes to Kenji.")),
             (.finished(long), clear + symbol + gap + 320),  // cut at its limit
@@ -128,7 +155,8 @@ func registerPillTests(_ suite: TestSuite) async {
         ]
         for (state, width) in widths {
             let size = pillFittingSize(state)
-            suite.expectEqual(size.height, 124, "\(state)")
+            // 40 of capsule, and the room for its shadow above and below.
+            suite.expectEqual(size.height, 120, "\(state)")
             suite.expect(
                 abs(size.width - width) <= 5, "\(state) is \(size.width) wide, not about \(width)")
         }
@@ -164,7 +192,9 @@ func registerPillTests(_ suite: TestSuite) async {
         }
         suite.expect(frames[1].height > frames[0].height, "taller for the message")
         suite.expectEqual(frames[1].minY, frames[0].minY, "the bottom stays put")
-        suite.expectEqual(frames[1].midX, visible.midX)
+        // A window sits on whole points, so one of odd width is half a point off.
+        suite.expect(
+            abs(frames[1].midX - visible.midX) <= 0.5, "centred: \(frames[1].midX)")
         suite.expectEqual(frames[2], frames[0], "back as it was")
     }
 }

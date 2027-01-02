@@ -26,8 +26,6 @@ enum Palette {
     // MARK: Accent and states
 
     static let accent: UInt32 = 0xAEB8FF  // links, fix highlights, tint
-    static let accentBar: UInt32 = 0x8C98FF  // waveform bars
-    static let accentBarBright: UInt32 = 0xC9D0FF
     static let ready: UInt32 = 0x3DDC8C  // "Ready" dot, finished checkmark
     static let warning: UInt32 = 0xF5B544  // failure and setup icons
     static let danger: UInt32 = 0xFF6B6B  // delete, on hover
@@ -38,8 +36,11 @@ enum Palette {
     static let pillBottom: UInt32 = 0x121317
     static let pillBorder: UInt32 = 0x2C2D35  // pill edge
 
-    /// The pill's light, from the centre out.
-    static let orbStops: [UInt32] = [0xF4F7FF, 0xA9B8FF, 0x5A5EF0, 0x23236E]
+    // The pill's light is the app icon's microphone, so these three are the
+    // icon's own lavender, lightest first.
+    static let pillMic: UInt32 = 0xEFE3FC  // the microphone's body
+    static let pillAccent: UInt32 = 0xD6C5EE  // its lines, the bars, the progress bar
+    static let pillGlow: UInt32 = 0xBD96F0  // the light around it
 
     // MARK: Contrast
 
@@ -69,8 +70,8 @@ enum Palette {
 }
 
 /// The app's visual language, in one place: near-black graphite surfaces, quiet
-/// greys for text, and one pale blue accent. Always dark, whatever the system
-/// theme.
+/// greys for text, and one pale blue accent. The floating pill alone wears the
+/// app icon's lavender. Always dark, whatever the system theme.
 enum Theme {
 
     // MARK: Surfaces
@@ -94,8 +95,6 @@ enum Theme {
     // MARK: Accent and states
 
     static let accent = color(Palette.accent)
-    static let accentBar = color(Palette.accentBar)
-    static let accentBarBright = color(Palette.accentBarBright)
     static let ready = color(Palette.ready)
     static let warning = color(Palette.warning)
     static let danger = color(Palette.danger)
@@ -105,6 +104,9 @@ enum Theme {
     static let pillTop = color(Palette.pillTop)
     static let pillBottom = color(Palette.pillBottom)
     static let pillBorder = color(Palette.pillBorder)
+    static let pillMic = color(Palette.pillMic)
+    static let pillAccent = color(Palette.pillAccent)
+    static let pillGlow = color(Palette.pillGlow)
 
     // MARK: Gradients
 
@@ -113,13 +115,6 @@ enum Theme {
 
     static let pillGradient = LinearGradient(
         colors: [pillTop, pillBottom], startPoint: .top, endPoint: .bottom)
-
-    static let barGradientAccent = LinearGradient(
-        colors: [accentBar, accentBarBright], startPoint: .bottom, endPoint: .top)
-
-    /// Sized for the pill's 24-point orb: the last colour lands on its edge.
-    static let orbGradient = RadialGradient(
-        colors: Palette.orbStops.map(color), center: .center, startRadius: 0, endRadius: 12)
 
     // MARK: Colour conversion
 

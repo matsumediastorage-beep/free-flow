@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What the pill shows at its left end.
 enum PillIndicator: Equatable {
-    case orb(bright: Bool)
+    case mic(bright: Bool)
     case checkmark
     case warning
     case nothing
@@ -12,16 +12,18 @@ enum PillIndicator: Equatable {
 ///
 /// Design notes, since this is the one piece of the app you see every time:
 ///
-///  * **Small and dark, always.** A near-black glass capsule with a light in
-///    it. Dark reads over any window, light or dark mode, and small means it
-///    never covers what you're writing.
+///  * **Small and dark, always.** A near-black glass capsule with the app
+///    icon's microphone lit inside it, and nothing on it that is not the
+///    icon's purple. Dark reads over any window, light or dark mode, and
+///    small means it never covers what you're writing.
 ///  * **One object changing its mind.** Every state renders into the same
 ///    capsule and it resizes with a spring, so listening → polishing → done
 ///    reads as one thing progressing, not a series of popups.
-///  * **The light means it's working, the waveform says how.** The orb is
-///    brightest while it listens. While you talk the bars follow your voice;
-///    while your words are worked on they ripple on their own. You can tell
-///    what's happening without reading a word.
+///  * **The microphone means it's working, the waveform says how.** It glows
+///    brightest while it listens, and the glow reaches further the louder you
+///    are. While you talk the bars follow your voice; while your words are
+///    worked on they ripple on their own. You can tell what's happening
+///    without reading a word.
 ///  * **Accessibility.** Reduce Motion drops the ripples and springs; Reduce
 ///    Transparency makes the capsule solid.
 struct PillView: View {
@@ -43,8 +45,8 @@ struct PillView: View {
 
     static func indicator(for state: DictationState) -> PillIndicator {
         switch state {
-        case .listening: return .orb(bright: true)
-        case .starting, .transcribing, .polishing, .preparing: return .orb(bright: false)
+        case .listening: return .mic(bright: true)
+        case .starting, .transcribing, .polishing, .preparing: return .mic(bright: false)
         case .finished: return .checkmark
         case .failed: return .warning
         case .idle: return .nothing
@@ -52,15 +54,15 @@ struct PillView: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 9) {
             indicator
             content
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 16)
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
         .padding(.vertical, 10)
-        // The orb's height plus the padding, so states without it match.
-        .frame(minHeight: 44)
+        // The microphone's height plus the padding, so states without it match.
+        .frame(minHeight: 40)
         .background { capsule }
         .padding(Self.shadowRoom)
         // The window's preference alone leaves the progress bar's track light
@@ -107,13 +109,10 @@ struct PillView: View {
     @ViewBuilder
     private var indicator: some View {
         switch Self.indicator(for: state) {
-        case .orb(let bright):
-            Circle()
-                .fill(Theme.orbGradient)
-                .frame(width: 24, height: 24)
-                .opacity(bright ? 1 : 0.75)
-                .shadow(color: Theme.accent.opacity(bright ? 0.55 : 0), radius: 7)
-                .accessibilityHidden(true)
+        case .mic(let bright):
+            // Held still, the glow sits where an ordinary speaking voice puts it.
+            MicGlyph(bright: bright, reach: isStill ? 0.5 : CGFloat(max(0, min(1, level))))
+                .animation(isStill ? nil : .easeOut(duration: 0.14), value: level)
         case .checkmark:
             Image(systemName: "checkmark.circle.fill")
                 .font(Theme.symbol(14))
@@ -149,7 +148,7 @@ struct PillView: View {
             HStack(spacing: 5) {
                 Image(systemName: "sparkles")
                     .font(Theme.symbol(11))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.pillAccent)
                     .symbolEffect(.pulse, isActive: !isStill)
                 caption("Polishing")
             }
@@ -167,10 +166,7 @@ struct PillView: View {
             }
 
         case .preparing(.loading(let fraction)):
-            ProgressView(value: fraction)
-                .progressViewStyle(.linear)
-                .tint(Theme.accent)
-                .frame(width: 90)
+            PillProgress(fraction: fraction)
             caption("Downloading speech model · \(Int(fraction * 100))%")
 
         case .preparing(.warming):
@@ -224,10 +220,91 @@ private struct WrappingWidth: Layout {
     }
 }
 
+// MARK: - Progress
+
+/// How much of the speech model has arrived.
+///
+/// Drawn by hand: the system's progress bar came out grey in the pill's
+/// pictures whatever tint it was given.
+private struct PillProgress: View {
+    let fraction: Double
+
+    private static let width: CGFloat = 90
+
+    var body: some View {
+        Capsule()
+            .fill(Theme.textPrimary.opacity(0.14))
+            .overlay(alignment: .leading) {
+                Capsule()
+                    .fill(Theme.pillAccent)
+                    // Never narrower than it is tall, so 0% is a dot, not a sliver.
+                    .frame(width: max(4, Self.width * CGFloat(max(0, min(1, fraction)))))
+            }
+            .frame(width: Self.width, height: 4)
+            // The caption beside it says the same in words.
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - The microphone
+
+/// The app icon's microphone, drawn as lines so it stays sharp at the pill's
+/// size: a capsule, the cradle under it, and a short stem.
+struct MicGlyph: View {
+    /// Fully lit while it listens, dimmer while it works.
+    let bright: Bool
+    /// 0...1: how far the glow reaches while lit.
+    var reach: CGFloat = 0.5
+
+    static let size: CGFloat = 20
+
+    var body: some View {
+        ZStack {
+            MicBody().fill(Theme.pillMic)
+            MicCradle().stroke(
+                Theme.pillAccent,
+                style: StrokeStyle(lineWidth: Self.size * 1.9 / 24, lineCap: .round))
+        }
+        .frame(width: Self.size, height: Self.size)
+        .opacity(bright ? 1 : 0.7)
+        // A close light and a wide one, which is what reads as a glow.
+        .shadow(color: Theme.pillGlow.opacity(bright ? 0.95 : 0.5), radius: 2.5)
+        .shadow(color: Theme.pillGlow.opacity(bright ? 0.6 : 0), radius: 5 + 4 * reach)
+        .accessibilityHidden(true)
+    }
+}
+
+// Both are laid out on the icon's 24-unit grid.
+
+private struct MicBody: Shape {
+    func path(in rect: CGRect) -> Path {
+        let unit = rect.width / 24
+        return Path(
+            roundedRect: CGRect(
+                x: rect.minX + 9 * unit, y: rect.minY + 2.5 * unit,
+                width: 6 * unit, height: 11.5 * unit),
+            cornerRadius: 3 * unit)
+    }
+}
+
+private struct MicCradle: Shape {
+    func path(in rect: CGRect) -> Path {
+        let unit = rect.width / 24
+        var path = Path()
+        // The lower half of a circle round the capsule.
+        path.addArc(
+            center: CGPoint(x: rect.minX + 12 * unit, y: rect.minY + 11 * unit),
+            radius: 6.5 * unit, startAngle: .degrees(0), endAngle: .degrees(180), clockwise: false)
+        path.move(to: CGPoint(x: rect.minX + 12 * unit, y: rect.minY + 17.5 * unit))
+        path.addLine(to: CGPoint(x: rect.minX + 12 * unit, y: rect.minY + 21 * unit))
+        return path
+    }
+}
+
 // MARK: - Waveforms
 
 private enum Bars {
-    static let count = 13
+    static let count = 7
     static let width: CGFloat = 3
     static let corner: CGFloat = 2
     static let spacing: CGFloat = 3
@@ -247,7 +324,7 @@ private enum Bars {
 /// Growing out from the centre line, and shaped by a fixed envelope, is what
 /// makes it read as a voice instead of a bar chart. Each bar gets a slightly
 /// different share of the level so it looks alive rather than like one bar
-/// copied thirteen times.
+/// copied seven times.
 struct LiveWaveform: View {
     let level: Float
     var reduceMotion: Bool = false
@@ -258,7 +335,7 @@ struct LiveWaveform: View {
         HStack(alignment: .center, spacing: Bars.spacing) {
             ForEach(0..<Bars.count, id: \.self) { index in
                 RoundedRectangle(cornerRadius: Bars.corner, style: .continuous)
-                    .fill(Theme.barGradientAccent)
+                    .fill(Theme.pillAccent)
                     .frame(
                         width: Bars.width,
                         height: max(
@@ -298,7 +375,7 @@ struct WorkingWaveform: View {
                     let height = reduceMotion
                         ? 0.3 : 0.15 + CGFloat(wave) * amplitude
                     RoundedRectangle(cornerRadius: Bars.corner, style: .continuous)
-                        .fill(Theme.barGradientAccent)
+                        .fill(Theme.pillAccent)
                         .opacity(0.55 + 0.45 * wave)
                         .frame(
                             width: Bars.width,

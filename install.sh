@@ -33,28 +33,46 @@ APP_DIR=""  # the folder that is in
 STAGED=""   # the new copy, until it is moved into place
 OLD=()      # the installed copies it replaces, the one at $APP first
 
+# What `finish` needs to know to say where a run that stopped partway left things.
+READY=""    # set once the new copy is complete at $STAGED
+ASKED=""    # set once a running copy has been asked to quit
+TOLD=""     # the old copies already reported as left behind
+
 # Where an old copy waits while the new one is moved into place: hidden, in the
 # same folder, and under its own name.
 aside() { echo "$APP_DIR/.$(basename "$1" .app).previous.$$"; }
 
+# remove_old <path>: removes an old copy that was moved aside, or says, once,
+# that it is still there.
+remove_old() {
+  if $SUDO rm -rf "$1" 2>/dev/null || [[ "$TOLD" == *"$1"* ]]; then return 0; fi
+  TOLD="$TOLD $1"
+  say "Left the old copy at $1 (it couldn't be removed). It is safe to delete."
+}
+
 # Runs however the script ends, including Ctrl-C and a failed step.
 finish() {
+  local status=$?
   # A second, impatient Ctrl-C must not stop this halfway: it is the part
   # that puts the old copy back.
   trap '' INT TERM HUP
-  local old previous swapped="" restored=""
+  # Nor may a line that can't be printed, when the Terminal window is gone.
+  set +e
+  local old previous swapped="" moved="" restored=""
   # The swap is done once the new copy has left its staging path for $APP (the
   # old copy there is always the first one moved aside). This is read from the
   # disk, not from a variable set after the move, because an interruption can
-  # land between the two.
-  [[ -z "$STAGED" || -e "$STAGED" || ! -e "$APP" ]] || swapped=1
+  # land between the two. (Before the new copy was complete there was nothing to
+  # swap: a copy that failed at once isn't at its staging path either.)
+  [[ -z "$READY" || -e "$STAGED" || ! -e "$APP" ]] || swapped=1
   # (An empty list counts as unset in the bash that macOS ships, hence the +.)
   for old in ${OLD[@]+"${OLD[@]}"}; do
     previous="$(aside "$old")"
     [[ -e "$previous" ]] || continue
+    moved=1
     if [[ -n "$swapped" ]]; then
       # The new app is in place. Only the tidying up was cut short.
-      $SUDO rm -rf "$previous" 2>/dev/null || true
+      remove_old "$previous"
     elif [[ ! -e "$old" ]] && $SUDO mv "$previous" "$old" 2>/dev/null; then
       restored=1
     else
@@ -63,6 +81,11 @@ finish() {
     fi
   done
   [[ -z "$restored" ]] || say "Your existing copy was put back. Open it again to keep using it."
+  if [[ "$status" != 0 && -n "$swapped" ]]; then
+    say "The new version is installed. Open it to start using it."
+  elif [[ "$status" != 0 && -z "$moved" && -n "$ASKED" ]]; then
+    say "Your existing copy was not changed. Open it again to keep using it."
+  fi
   [[ -z "$STAGED" || ! -e "$STAGED" ]] || $SUDO rm -rf "$STAGED" 2>/dev/null || true
   rm -rf "$TMP"
 }
@@ -96,6 +119,7 @@ running_copy() {
 quit_running_app() {
   [[ -n "$(running_copy "$1")" ]] || return 0
   # Ask first, so it saves its history on the way out.
+  ASKED=1
   osascript -e 'on run argv' -e 'tell application (item 1 of argv) to quit' -e 'end run' \
     "$1" >/dev/null 2>&1 || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -234,6 +258,7 @@ if ! $SUDO cp -R "$SOURCE" "$STAGED" 2>/dev/null; then
    Your existing copy was not changed."
 fi
 [[ -z "$SUDO" ]] || sudo chown -R "$(id -u):$(id -g)" "$STAGED"
+READY=1
 
 if (( ${#OLD[@]} > 0 )); then
   say "Replacing the existing install"
@@ -253,9 +278,7 @@ fi
 $SUDO mv "$STAGED" "$APP" || fail "Couldn't move the new version into place."
 
 for old in ${OLD[@]+"${OLD[@]}"}; do
-  previous="$(aside "$old")"
-  $SUDO rm -rf "$previous" 2>/dev/null \
-    || say "Left the old copy at $previous (it couldn't be removed). It is safe to delete."
+  remove_old "$(aside "$old")"
 done
 
 if [[ -z "${FREE_FLOW_NO_LAUNCH:-}" ]]; then

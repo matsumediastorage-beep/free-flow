@@ -174,11 +174,13 @@ exit 1
 EOF
 # osascript: the installer asks a running copy to quit through this. The
 # stand-in writes down what was asked and reports failure, as if the app never
-# answered, so no real app is ever sent anything.
+# answered, so no real app is ever sent anything. With OSASCRIPT_MODE=interrupt
+# it stops the installer at that moment, as Ctrl-C would.
 OSASCRIPT_CALLS="$WORK/osascript-calls.log"
 cat > "$BIN/osascript" <<'EOF'
 #!/bin/bash
 echo "$*" >> "$OSASCRIPT_CALLS"
+[[ "${OSASCRIPT_MODE:-}" != "interrupt" ]] || kill -TERM "$PPID"
 exit 1
 EOF
 chmod +x "$BIN/curl" "$BIN/sudo" "$BIN/osascript"
@@ -199,12 +201,14 @@ done
 
 # A second tool folder whose `cp` dies halfway through copying an app (the
 # only folder copy the installer makes), the way a full disk or a yanked drive
-# would. Every other copy goes through untouched.
+# would. Every other copy goes through untouched. With CP_MODE=nothing it fails
+# before it has written anything.
 BROKEN_CP="$WORK/broken-cp"
 mkdir -p "$BROKEN_CP"
 cat > "$BROKEN_CP/cp" <<'EOF'
 #!/bin/bash
 [[ "${1:-}" == "-R" ]] || exec /bin/cp "$@"
+[[ "${CP_MODE:-}" != "nothing" ]] || exit 1
 for last in "$@"; do :; done
 mkdir -p "$last/Contents"
 echo "half" > "$last/Contents/partial"
@@ -270,17 +274,21 @@ chmod +x "$UNKNOWN_CERT/codesign"
 
 # A fifth whose `rm` stops the installer, as Ctrl-C would, the first time it is
 # asked to remove an old copy that was moved aside: just after the swap is done.
+# With RM_MODE=refuse it can't remove one at all, and interrupts nothing; with
+# RM_MODE=interrupt-refuse it does both.
 BROKEN_RM="$WORK/broken-rm"
 mkdir -p "$BROKEN_RM"
 cat > "$BROKEN_RM/rm" <<'EOF'
 #!/bin/bash
 flag="$(dirname "$0")/already-interrupted"
 for arg in "$@"; do
-  if [[ "$arg" == *.previous.* && ! -e "$flag" ]]; then
+  [[ "$arg" == *.previous.* ]] || continue
+  if [[ "${RM_MODE:-interrupt}" != "refuse" && ! -e "$flag" ]]; then
     : > "$flag"
     kill -TERM "$PPID"
     exit 1
   fi
+  [[ "${RM_MODE:-interrupt}" == "interrupt" ]] || exit 1
 done
 exec /bin/rm "$@"
 EOF
@@ -312,6 +320,14 @@ fresh_dest() {  # fresh_dest <name> [with-old]
   [[ "${2:-}" != "with-old" ]] || cp -R "$WORK/old/Flow.app" "$dest/Flow.app"
   echo "$dest"
 }
+
+# What the installer says when it stops partway, and how often it said it.
+SAYS_INSTALLED="The new version is installed. Open it to start using it."
+SAYS_UNCHANGED="Your existing copy was not changed. Open it again to keep using it."
+SAYS_LEFT="Left the old copy at"
+times_said() { grep -cF -- "$1" "$LOG"; }
+# said <installed> <unchanged> <left>: each was said exactly this many times.
+said() { is_eq "$(times_said "$SAYS_INSTALLED") $(times_said "$SAYS_UNCHANGED") $(times_said "$SAYS_LEFT")" "$1 $2 $3"; }
 
 # --- The folder guard ---------------------------------------------------------
 
@@ -543,6 +559,67 @@ make_app "$DEST" com.matsumedia.flow old
 run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_RM"; STATUS=$?
 check "an interruption after the swap stops the install" is_eq "$STATUS" 130
 check "  and leaves exactly one app, the new one"      is_eq "$(marker_of "$DEST" Dictate) $(test -e "$DEST/Flow.app"; echo $?) $(leftovers "$DEST")" "new 1 0"
+
+# Where a run that stops partway says it left things. Each check counts all
+# three lines, so one that shows up where it isn't true fails too.
+DEST="$(fresh_dest says-clean)"
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate; STATUS=$?
+check "a clean first install says nothing about an interruption" is_eq "$STATUS $(said 0 0 0; echo $?)" "0 0"
+DEST="$(fresh_dest says-clean-update)"
+make_app "$DEST" com.matsumedia.flow old /bin/sleep
+RUNNING="$(start_app "$DEST")"
+run_install_as "$DEST" "$WORK/dictate.zip" Dictate; STATUS=$?
+check "  and neither does replacing a running copy"    is_eq "$STATUS $(said 0 0 0; echo $?)" "0 0"
+stop_app "$RUNNING"
+
+DEST="$(fresh_dest says-download-fails)"
+make_app "$DEST" com.matsumedia.flow old /bin/sleep
+RUNNING="$(start_app "$DEST")"
+run_install_as "$DEST" "$WORK/no-such.zip" Dictate; STATUS=$?
+check "a failed download stops the install"            is_eq "$STATUS $(times_said "Download failed.")" "1 1"
+check "  and says nothing about the old copy, which still runs" is_eq "$(said 0 0 0; echo $?) $(is_running "$RUNNING"; echo $?)" "0 0"
+stop_app "$RUNNING"
+
+DEST="$(fresh_dest says-copy-fails)"
+make_app "$DEST" com.matsumedia.flow old-dictate /bin/sleep Dictate
+RUNNING="$(start_app "$DEST" Dictate)"
+CP_MODE=nothing run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_CP"; STATUS=$?
+check "a copy that fails before writing anything stops the install" is_eq "$STATUS $(marker_of "$DEST" Dictate)" "1 old-dictate"
+check "  and doesn't claim the new version is installed" said 0 0 0
+stop_app "$RUNNING"
+
+DEST="$(fresh_dest says-installed)"
+make_app "$DEST" com.matsumedia.flow old
+MV_MODE=interrupt-landed run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_MV"; STATUS=$?
+check "interrupted after the swap, it says the new version is installed" is_eq "$STATUS $(said 1 0 0; echo $?)" "130 0"
+
+DEST="$(fresh_dest says-unchanged)"
+make_app "$DEST" com.matsumedia.flow old /bin/sleep
+RUNNING="$(start_app "$DEST")"
+OSASCRIPT_MODE=interrupt run_install_as "$DEST" "$WORK/dictate.zip" Dictate; STATUS=$?
+check "interrupted while the old copy is quitting, it says that copy was not changed" is_eq "$STATUS $(said 0 1 0; echo $?)" "130 0"
+check "  which is so"                                  is_eq "$(marker_of "$DEST") $(test -e "$DEST/Dictate.app"; echo $?) $(leftovers "$DEST")" "old 1 0"
+stop_app "$RUNNING"
+
+DEST="$(fresh_dest says-put-back)"
+make_app "$DEST" com.matsumedia.flow old /bin/sleep
+RUNNING="$(start_app "$DEST")"
+MV_MODE=interrupt run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_MV"; STATUS=$?
+check "a copy that had to be put back is said to be that, and only that" is_eq "$STATUS $(said 0 0 0; echo $?) $(times_said "Your existing copy was put back.")" "130 0 1"
+stop_app "$RUNNING"
+
+DEST="$(fresh_dest says-left)"
+make_app "$DEST" com.matsumedia.flow old
+rm -f "$BROKEN_RM/already-interrupted"
+RM_MODE=interrupt-refuse run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_RM"; STATUS=$?
+LEFT="$(find "$DEST" -maxdepth 1 -name ".Flow.previous.*")"
+check "interrupted, and unable to remove the old copy, it says so once" is_eq "$STATUS $(said 1 0 1; echo $?)" "130 0"
+check "  and says where it is"                         grep -qF -- "$SAYS_LEFT ${LEFT:-nowhere} (it couldn't be removed). It is safe to delete." "$LOG"
+
+DEST="$(fresh_dest says-left-at-the-end)"
+make_app "$DEST" com.matsumedia.flow old
+RM_MODE=refuse run_install_as "$DEST" "$WORK/dictate.zip" Dictate "$BROKEN_RM"; STATUS=$?
+check "an install that ends well but can't remove the old copy also says so once" is_eq "$STATUS $(said 0 0 1; echo $?)" "0 0"
 
 DEST="$(fresh_dest someone-elses-dictate)"
 make_app "$DEST" com.example.something-else theirs /usr/bin/true Dictate

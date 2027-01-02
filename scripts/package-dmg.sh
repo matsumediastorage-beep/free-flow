@@ -44,7 +44,7 @@ cat > "$STAGING/READ ME FIRST.txt" <<'EOF'
 Dictate
 =======
 
-1. If Flow is in your Applications folder, move it to the Trash first.
+1. If Flow is in your Applications folder, quit it from its menu bar icon, then move it to the Trash.
 
 2. Drag Dictate.app onto the Applications folder.
    Keep it there — macOS ties permissions to the app's location.

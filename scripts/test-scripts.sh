@@ -814,7 +814,7 @@ V="$(plist CFBundleShortVersionString)"
 check "the disk image builds"                    is_eq "$STATUS" 0
 check "  and is Dictate-<version>.dmg, volume Dictate" grep -q -- "-volname Dictate .*Dictate-$V.dmg" "$WORK/hdiutil.log"
 check "  and holds Dictate.app, not Flow.app"    is_eq "$(grep -c -x 'Dictate\.app' "$WORK/hdiutil.log") $(grep -c -x 'Flow\.app' "$WORK/hdiutil.log")" "1 0"
-check "  and its read-me says to remove Flow first" grep -q "If Flow is in your Applications folder" "$WORK/dmg-readme.txt"
+check "  and its read-me says to quit Flow, then remove it" grep -qxF "1. If Flow is in your Applications folder, quit it from its menu bar icon, then move it to the Trash." "$WORK/dmg-readme.txt"
 check "  and its read-me is headed Dictate"      is_eq "$(head -1 "$WORK/dmg-readme.txt")" Dictate
 
 APPS="$WORK/apps-own"; mkdir -p "$APPS"; make_app "$APPS" com.matsumedia.flow old

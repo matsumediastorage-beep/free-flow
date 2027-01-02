@@ -109,19 +109,40 @@ struct HistoryContent: View {
 
 /// One dictation: all of its text, where and when it was said, and what can be
 /// done with it.
-private struct HistoryRow: View {
-    let entry: DictationEntry
-    let isCopied: Bool
-    let onCopy: () -> Void
-    let onPaste: () -> Void
-    let onTogglePin: () -> Void
-    let onDelete: () -> Void
+struct HistoryRow: View {
+    private let entry: DictationEntry
+    private let isCopied: Bool
+    private let onCopy: () -> Void
+    private let onPaste: () -> Void
+    private let onTogglePin: () -> Void
+    private let onDelete: () -> Void
 
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
 
-    @State private var isHovering = false
+    @State private var isHovering: Bool
     @State private var showsChanges = false
+    @FocusState private var focusedButton: RowButton?
+
+    private enum RowButton { case pin, paste, delete, copy }
+
+    /// `isHovering` is whether the pointer starts out over the row, so that a
+    /// test can compare the two.
+    init(
+        entry: DictationEntry, isCopied: Bool, isHovering: Bool = false,
+        onCopy: @escaping () -> Void,
+        onPaste: @escaping () -> Void,
+        onTogglePin: @escaping () -> Void,
+        onDelete: @escaping () -> Void
+    ) {
+        self.entry = entry
+        self.isCopied = isCopied
+        self._isHovering = State(initialValue: isHovering)
+        self.onCopy = onCopy
+        self.onPaste = onPaste
+        self.onTogglePin = onTogglePin
+        self.onDelete = onDelete
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -190,27 +211,36 @@ private struct HistoryRow: View {
                 locale: locale, calendar: calendar, timeZone: calendar.timeZone))
     }
 
+    /// All four always have their place, so nothing moves when they show.
     private var buttons: some View {
         HStack(spacing: 2) {
-            if entry.isPinned || isHovering {
-                IconButton(
-                    systemName: entry.isPinned ? "pin.fill" : "pin",
-                    help: entry.isPinned ? "Unpin" : "Pin",
-                    isActive: entry.isPinned,
-                    action: onTogglePin
-                )
-            }
-            if isHovering {
-                IconButton(systemName: "text.insert", help: "Paste into last app", action: onPaste)
-                IconButton(
-                    systemName: "trash", help: "Delete", isDestructive: true, action: onDelete)
-            }
+            IconButton(
+                systemName: entry.isPinned ? "pin.fill" : "pin",
+                help: entry.isPinned ? "Unpin" : "Pin",
+                isActive: entry.isPinned,
+                action: onTogglePin
+            )
+            .focused($focusedButton, equals: .pin)
+            .opacity(entry.isPinned ? 1 : hoverOpacity)
+            IconButton(systemName: "text.insert", help: "Paste into last app", action: onPaste)
+                .focused($focusedButton, equals: .paste)
+                .opacity(hoverOpacity)
+            IconButton(systemName: "trash", help: "Delete", isDestructive: true, action: onDelete)
+                .focused($focusedButton, equals: .delete)
+                .opacity(hoverOpacity)
             IconButton(
                 systemName: isCopied ? "checkmark" : "doc.on.doc",
                 help: "Copy",
                 isActive: isCopied,
                 action: onCopy
             )
+            .focused($focusedButton, equals: .copy)
         }
+    }
+
+    /// Shown under the pointer, or once the keyboard is on any of the buttons.
+    /// Never quite 0, which would also take a button away from VoiceOver.
+    private var hoverOpacity: Double {
+        isHovering || focusedButton != nil ? 1 : 0.001
     }
 }

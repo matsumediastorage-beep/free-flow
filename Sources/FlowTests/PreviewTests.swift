@@ -296,6 +296,37 @@ func registerPreviewTests(_ suite: TestSuite) async {
 
     await suite.test("History draws, and stays dark in a Light process") { expectSnapshots(suite, ["history", "history-no-results"]) }
 
+    await suite.test("a History row does not move when the pointer comes over it") {
+        for entry in [SampleData.entries()[1], SampleData.entries()[4]] {  // not pinned, pinned
+            @MainActor func row(_ isHovering: Bool) -> some View {
+                HistoryRow(
+                    entry: entry, isCopied: false, isHovering: isHovering, onCopy: {}, onPaste: {},
+                    onTogglePin: {}, onDelete: {}
+                )
+                .environment(\.colorScheme, .dark)
+                .frame(width: 500)
+            }
+            let heights = [false, true].map { NSHostingView(rootView: row($0)).fittingSize.height }
+            suite.expectEqual(heights[0], heights[1], "the row's height")
+            // The text, which is everything left of the four buttons.
+            let size = CGSize(width: 500, height: 300)
+            @MainActor func picture(_ isHovering: Bool, showing x: CGFloat, width: CGFloat) -> NSBitmapImageRep {
+                let drawn = row(isHovering).frame(height: size.height, alignment: .top).background(Theme.windowBase)
+                return ViewRenderer.bitmap(
+                    drawn.offset(x: -x).frame(width: width, alignment: .leading).clipped(),
+                    size: CGSize(width: width, height: size.height))
+            }
+            suite.expectEqual(
+                ViewRenderer.differingFraction(
+                    picture(false, showing: 0, width: 380), picture(true, showing: 0, width: 380)), 0,
+                "the text moved")
+            suite.expect(
+                ViewRenderer.differingFraction(
+                    picture(false, showing: 396, width: 104), picture(true, showing: 396, width: 104)) > 0.001,
+                "the buttons should show")
+        }
+    }
+
     await suite.test("Words draws, and stays dark in a Light process") { expectSnapshots(suite, ["words", "words-cleanup-off"]) }
 
     await suite.test("Settings draws, and stays dark in a Light process") {

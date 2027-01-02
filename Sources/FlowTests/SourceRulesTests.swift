@@ -28,7 +28,9 @@ import Foundation
     }
     await suite.test("the plain views read nothing live") {
         let banned = ["KeychainStore", "SMAppService", "CleanupStatus.read", "AppleFormatter", "EffectiveCleanup.resolve",
-                      "Permissions.", "NSPasteboard.general", "HistoryStore", "DictationController"]
+                      "Permissions.", "NSPasteboard.general", "HistoryStore", "DictationController",
+                      // The live views that feed these.
+                      "HomeView.", "HistoryListView.", "WordsView.", "SettingsView.", "DashboardView.", "OverlayView."]
         for name in ["Components", "WindowLayout", "HomeContent", "HistoryContent", "WordsContent", "SettingsContent", "SetupContent", "PillView"] {
             let text = read(kit.appendingPathComponent("UI/\(name).swift"))
             suite.expect(!text.isEmpty, "\(name).swift should exist")

@@ -63,17 +63,12 @@ struct SettingsView: View {
             style: settings.cleanupStyle
         )
         Task {
-            let result = await formatter.format(Self.testPhrase, context: context)
+            let result = await formatter.format(SettingsContent.testPhrase, context: context)
             lastTestResult = result
             cleanupStatus = CleanupStatus.read()
             isTesting = false
         }
     }
-
-    /// A realistic messy dictation: fillers, a false start, a self-correction,
-    /// and a homophone the model has to fix from context.
-    static let testPhrase =
-        "um so I wanted to to let you know that there meeting is on tuesday no wait thursday at like three thirty"
 
     private func saveKey() {
         KeychainStore.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)

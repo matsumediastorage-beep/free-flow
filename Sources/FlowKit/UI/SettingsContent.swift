@@ -24,6 +24,11 @@ enum ClearHistoryWording {
 ///
 /// Times and numbers are read with the environment's calendar and locale.
 struct SettingsContent: View {
+    /// What "Test cleanup now" cleans up. A realistic messy dictation: fillers,
+    /// a false start, a self-correction, and a homophone the model has to fix from context.
+    static let testPhrase =
+        "um so I wanted to to let you know that there meeting is on tuesday no wait thursday at like three thirty"
+
     @Bindable private var settings: Settings
     private let status: SettingsStatus
     @Binding private var apiKey: String
@@ -242,7 +247,7 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 10) {
             if let testResult {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("You said: \"\(SettingsView.testPhrase)\"")
+                    Text("You said: \"\(Self.testPhrase)\"")
                         .font(Theme.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                     Text(testResult)

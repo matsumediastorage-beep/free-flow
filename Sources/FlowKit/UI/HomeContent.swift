@@ -116,7 +116,7 @@ struct HomeContent: View {
             .padding(.bottom, 8)
             ForEach(model.earlier) { entry in
                 EarlierRow(
-                    text: entry.finalText, caption: model.rowCaption(for: entry),
+                    text: entry.finalText.onOneLine, caption: model.rowCaption(for: entry),
                     isCopied: copiedID == entry.id
                 ) {
                     onCopy(entry)

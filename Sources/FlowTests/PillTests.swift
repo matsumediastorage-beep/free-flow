@@ -74,6 +74,11 @@ func registerPillTests(_ suite: TestSuite) async {
             "no wider for more text")
     }
 
+    await suite.test("the finished pill reads a list as one line") {
+        suite.expectEqual(
+            pillFittingSize(.finished("Grey card.\n\nTape.")), pillFittingSize(.finished("Grey card. Tape.")))
+    }
+
     await suite.test("the panel refits when a two-line message comes and goes, and grows upward") {
         let pill = LivePill()
         let panel = OverlayPanel { LivePillView(pill: pill) }

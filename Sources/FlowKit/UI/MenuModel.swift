@@ -40,10 +40,7 @@ struct MenuModel: Equatable {
 
     /// The text on one line, cut to `titleLimit`.
     static func title(for text: String) -> String {
-        let line = text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
+        let line = text.onOneLine
         guard line.count > titleLimit else { return line }
         return line.prefix(titleLimit - 1) + "…"
     }

@@ -294,6 +294,29 @@ func registerPreviewTests(_ suite: TestSuite) async {
         expectSnapshots(suite, ["home", "home-empty", "home-long", "home-min"])
     }
 
+    await suite.test("an Earlier row on Home reads a list as one line") {
+        @MainActor func home(_ text: String) -> NSBitmapImageRep {
+            let newest = SampleData.entries()[0]
+            let list = DictationEntry(
+                createdAt: newest.createdAt.addingTimeInterval(-600), rawText: text, finalText: text,
+                audioDuration: 1, appName: "Notes")
+            let model = HomeModel(
+                entries: [newest, list], now: SampleData.now, calendar: SampleData.calendar, locale: SampleData.locale)
+            return ViewRenderer.bitmap(
+                HomeContent(
+                    model: model, hotkeyName: "Left Shift", onCopy: { _ in }, onPasteAgain: { _ in },
+                    onOpenHistory: {}
+                )
+                .environment(\.colorScheme, .dark).background(Theme.windowBase),
+                size: CGSize(width: 900, height: 600))
+        }
+        let list = home("Shopping list:\ngrey card stock\n\ntwo rolls of tape")
+        suite.expectEqual(
+            ViewRenderer.differingFraction(list, home("Shopping list: grey card stock two rolls of tape")), 0)
+        suite.expect(
+            ViewRenderer.differingFraction(list, home("Shopping list:")) > 0, "the comparison must be able to fail")
+    }
+
     await suite.test("History draws, and stays dark in a Light process") { expectSnapshots(suite, ["history", "history-no-results"]) }
 
     await suite.test("a History row does not move when the pointer comes over it") {

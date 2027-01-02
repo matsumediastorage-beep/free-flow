@@ -155,7 +155,7 @@ struct PillView: View {
             }
 
         case .finished(let text):
-            message(text)
+            message(text.onOneLine)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: 320, alignment: .leading)

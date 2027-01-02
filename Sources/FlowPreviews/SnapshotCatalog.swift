@@ -173,7 +173,7 @@ enum SnapshotCatalog {
         let entries = SampleData.entries()
         let texts = [
             SampleData.longText,
-            "Shopping list:\ngrey card stock\ntwo rolls of tape\n\nAsk Hana about the lamps.",
+            "Shopping list:\ngrey card stock\ntwo rolls of tape\nthe long extension lead\nspare bulbs for the corner room\n\nAsk Hana about the lamps.",
             String(repeating: "Shimokitazawa", count: 23),
         ]
         return zip(entries, texts).map(replacingText) + entries.dropFirst(texts.count)

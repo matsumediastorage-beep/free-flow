@@ -38,4 +38,12 @@ import Foundation
         suite.expectEqual(MenuModel.title(for: String(repeating: "あ", count: 60)).count, 48)
         suite.expectEqual(MenuModel.title(for: String(repeating: "👩‍👩‍👧", count: 60)).count, 48)
     }
+    await suite.test("a dictation's lines join into one, whatever broke them") {
+        suite.expectEqual("  Shopping list:\ngrey card stock\r\n\r\n  two rolls\u{2028}of tape  ".onOneLine,
+            "Shopping list: grey card stock two rolls of tape")
+        suite.expectEqual("One  line.".onOneLine, "One  line.")
+        suite.expectEqual("\n \n".onOneLine, "")
+        let long = String(repeating: "x", count: 500)
+        suite.expectEqual(long.onOneLine, long, "not cut")
+    }
 }

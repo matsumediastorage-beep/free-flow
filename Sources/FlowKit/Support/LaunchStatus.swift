@@ -32,6 +32,9 @@ struct LaunchStatus: Codable {
     /// the two things that decide how good cleanup actually is.
     let cleanupEngine: String
     let appleModelAvailable: Bool
+    /// Whether the interface font was found. False means the app is drawing in
+    /// the system font instead.
+    let uiFontLoaded: Bool
     /// Which copy of the app is reporting. If two builds exist, this is how you
     /// tell whether the one you granted is the one that's running.
     let appPath: String

@@ -167,6 +167,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             readySeconds: readySeconds,
             cleanupEngine: settings.cleanupEngine.rawValue,
             appleModelAvailable: AppleFormatter.isAvailable,
+            uiFontLoaded: Theme.uiFontLoaded,
             appPath: Bundle.main.bundlePath
         ).write()
     }

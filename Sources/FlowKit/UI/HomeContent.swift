@@ -90,13 +90,13 @@ struct HomeContent: View {
             .id(latest.id)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                CardCaption(text: "Nothing dictated yet")
+                SmallCaption(text: "Nothing dictated yet")
                 Text(
                     "Hold \(hotkeyName) in any app and talk. The last thing you said shows up here, ready to copy."
                 )
                 .modifier(DictatedText())
             }
-            .modifier(CardBox())
+            .modifier(RaisedBox())
         }
     }
 
@@ -146,7 +146,7 @@ private struct LatestCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            CardCaption(text: caption)
+            SmallCaption(text: caption)
             text
                 .lineLimit(isExpanded ? nil : collapsedLineLimit)
                 .textSelection(.enabled)
@@ -172,7 +172,7 @@ private struct LatestCard: View {
                     .padding(.top, 8)
             }
         }
-        .modifier(CardBox())
+        .modifier(RaisedBox())
     }
 
     @ViewBuilder
@@ -205,7 +205,7 @@ private struct LatestCard: View {
     }
 }
 
-private struct CardCaption: View {
+private struct SmallCaption: View {
     let text: String
 
     var body: some View {
@@ -235,7 +235,7 @@ private struct DictatedText: ViewModifier {
     }
 }
 
-private struct CardBox: ViewModifier {
+private struct RaisedBox: ViewModifier {
     private let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
     func body(content: Content) -> some View {

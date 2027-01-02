@@ -24,11 +24,11 @@ enum Permission: String, CaseIterable, Sendable {
     var why: String {
         switch self {
         case .accessibility:
-            return "Lets Flow paste text into whatever app you're using."
+            return "Lets \(AppInfo.name) paste text into whatever app you're using."
         case .inputMonitoring:
-            return "Lets Flow notice when you hold your dictation key."
+            return "Lets \(AppInfo.name) notice when you hold your dictation key."
         case .microphone:
-            return "Lets Flow hear you."
+            return "Lets \(AppInfo.name) hear you."
         }
     }
 

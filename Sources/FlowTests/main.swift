@@ -45,6 +45,9 @@ await registerMenuModelTests(suite)
 print("\nWindow")
 await registerWindowTests(suite)
 
+print("\nSource rules")
+await registerSourceRulesTests(suite)
+
 if !skipRendering {
     print("\nPictures")
     await registerPreviewTests(suite)

@@ -117,10 +117,11 @@ private struct SidebarRowLabel: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
-                .font(Theme.symbol(15))
+                // At this size the widest of them is 15 wide.
+                .font(Theme.symbol(13))
                 .foregroundStyle(symbolColor ?? color)
                 // Symbols differ in width; one width for all lines the titles up.
-                .frame(width: 20)
+                .frame(width: 15)
             Text(title)
                 .font(Theme.ui(13, weight: weight))
                 .foregroundStyle(color)

@@ -290,6 +290,47 @@ func registerPreviewTests(_ suite: TestSuite) async {
             || ViewRenderer.isClose(ViewRenderer.hex(rep, x: 207, y: 400), Palette.hairline), "sidebar edge at 208")
     }
 
+    await suite.test("sidebar titles start 31 in from the row's edge, after symbols on one column") {
+        let frame = WindowLayout(
+            sidebar: SampleData.sidebar(missing: [.microphone]), selection: .constant(.home), onFinishSetup: {}
+        ) { Color.clear }
+        let rep = ViewRenderer.bitmap(frame, size: CGSize(width: 1120, height: 700))
+        // The rows are 10 in from the window's edge, and the selected one is filled.
+        // (The line above the footer is nearly the same colour.)
+        let filled = (0..<350).filter { ViewRenderer.isClose(ViewRenderer.hex(rep, x: 190, y: $0), Palette.rowSelected) }
+        guard let first = filled.first, let last = filled.last else {
+            suite.expect(false, "no selected row")
+            return
+        }
+        // The top point is the highlight, drawn over the fill.
+        suite.expectEqual(last - first + 2, 28, "the row's height")
+        // Finish setup is the row above the selected one, and three follow it.
+        for index in -1...3 {
+            let top = first - 1 + index * 29
+            /// The drawn columns in this row, in points from the row's edge.
+            @MainActor func ink(_ columns: Range<Int>) -> [CGFloat] {
+                columns.filter { x in
+                    (top * 2 + 6..<(top + 28) * 2 - 6).contains { y in
+                        var pixel = [Int](repeating: 0, count: rep.samplesPerPixel)
+                        rep.getPixel(&pixel, atX: 20 + x, y: y)
+                        return pixel[0] > 0x50
+                    }
+                }.map { CGFloat($0) / 2 }
+            }
+            let symbol = ink(4..<56), title = ink(56..<120)
+            guard let left = symbol.first, let right = symbol.last, let start = title.first else {
+                suite.expect(false, "row \(index) is empty")
+                continue
+            }
+            // A letter starts a point or so after its own edge, and a symbol's
+            // size differs a little between versions of macOS.
+            suite.expect(start >= 30.5 && start <= 33.5, "row \(index)'s title starts at \(start)")
+            suite.expect(left >= 7 && right + 0.5 <= 24, "row \(index)'s symbol covers \(left) to \(right + 0.5)")
+            suite.expect(
+                abs((left + right + 0.5) / 2 - 15.5) <= 1, "row \(index)'s symbol is centred on \((left + right + 0.5) / 2)")
+        }
+    }
+
     await suite.test("a screen smaller than its area starts at the window's top, beside the sidebar") {
         let frame = WindowLayout(sidebar: SampleData.sidebar(), selection: .constant(.home), onFinishSetup: {}) {
             Theme.accent.frame(width: 40, height: 20)

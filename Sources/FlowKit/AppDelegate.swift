@@ -43,11 +43,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3)
         overlay = OverlayController(controller: dictation, showsModelLoading: !modelsCached)
 
+        let actions = EntryActions()
         dashboard = DashboardWindowController(
             history: history,
             settings: settings,
             dictation: dictation,
-            actions: EntryActions(),
+            actions: actions,
             onSettingsChanged: { [weak self] in
                 self?.applyFormatter()
                 self?.dictation.applySettings()
@@ -57,6 +58,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menuBar = MenuBarController(
             dictation: dictation,
+            history: history,
+            actions: actions,
             onOpenDashboard: { [weak self] in self?.dashboard.show() }
         )
 

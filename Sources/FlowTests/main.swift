@@ -39,6 +39,9 @@ await registerWordsTests(suite)
 print("\nPill")
 await registerPillTests(suite)
 
+print("\nMenu bar")
+await registerMenuModelTests(suite)
+
 if !skipRendering {
     print("\nPictures")
     await registerPreviewTests(suite)

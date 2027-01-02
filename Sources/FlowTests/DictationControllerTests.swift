@@ -301,6 +301,23 @@ func registerDictationTests(_ suite: TestSuite) async {
         suite.expectEqual(busy.state, during)
     }
 
+    await suite.test("when a notice goes, a pill that was loading is loading again") {
+        let engine = TestEngine()
+        let c = makeController(SlowRecorder(), engine)
+        c.prepareEngine()
+        suite.expect(await eventually { await engine.preparing })
+        c.showNotice("x")
+        suite.expectEqual(c.state, .failed("x"))
+        await engine.reportProgress()  // kept for afterwards, not shown over the notice
+        try? await Task.sleep(for: .milliseconds(20))
+        suite.expectEqual(c.state, .failed("x"))
+        // The notice stays for five seconds.
+        for _ in 0..<160 where c.state == .failed("x") { try? await Task.sleep(for: .milliseconds(50)) }
+        suite.expectEqual(c.state, .preparing(.warming))
+        c.stop()
+        await engine.finishLoading()
+    }
+
     await suite.test("a model load that fails under a notice is still reported") {
         let engine = TestEngine()
         let c = makeController(SlowRecorder(), engine)

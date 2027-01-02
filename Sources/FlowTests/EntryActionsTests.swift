@@ -63,6 +63,7 @@ func registerEntryActionsTests(_ suite: TestSuite) async {
         let (a, board, log) = make(accessibility: false)
         defer { board.releaseGlobally() }
         suite.expectEqual(await a.pasteFromMenu("hello"), .copiedOnly)
+        suite.expectEqual(board.string(forType: .string), "hello")
         suite.expectEqual(log(), [])
     }
 

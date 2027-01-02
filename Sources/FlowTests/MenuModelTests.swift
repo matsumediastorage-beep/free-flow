@@ -28,6 +28,11 @@ import Foundation
         let loading = MenuModel(missing: [], isReady: false, hotkeyName: "Left Shift", state: .preparing(.loading(0.4)), handsFree: true, entries: [])
         suite.expectEqual(Array(loading.items.prefix(3)), [.note("Hold Left Shift to dictate"), .note("Loading speech model… 40%"), .note("Hands-free mode on")])
     }
+    await suite.test("the menu says when the model is warming up, and counts one permission in the singular") {
+        let warming = MenuModel(missing: [], isReady: false, hotkeyName: "Left Shift", state: .preparing(.warming), handsFree: false, entries: [])
+        suite.expectEqual(Array(warming.items.prefix(3)), [.note("Hold Left Shift to dictate"), .note("Getting the speech model ready…"), .separator])
+        suite.expectEqual(model([], missing: [.microphone]).items.first, .note("Setup needed — 1 permission"))
+    }
     await suite.test("a menu title is one line of at most 48 characters a person sees") {
         suite.expectEqual(MenuModel.title(for: "Short one."), "Short one.")
         suite.expectEqual(MenuModel.title(for: "  First line.\nSecond line.  "), "First line. Second line.")

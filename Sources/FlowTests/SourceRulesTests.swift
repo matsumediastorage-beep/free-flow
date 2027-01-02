@@ -17,6 +17,36 @@ import Foundation
         suite.expectEqual(typeRuleViolations(in: "Text(a).font(.title).bold()\nText(b).font(.system(size: 12, weight: .semibold))").count, 4)
         suite.expectEqual(typeRuleViolations(in: "Text(a).font(Theme.ui(13, weight: .medium))\nImage(systemName: s).font(Theme.symbol(15))").count, 0)
     }
+    await suite.test("the name scanner keeps its place in blocks, comments, escapes and nested strings") {
+        func found(_ lines: String...) -> [String] { oldNameViolations(in: lines.joined(separator: "\n")) }
+        // A block, on its own lines or all on one, and what comes after it.
+        suite.expectEqual(found(#"let a = """"#, "  Quit Flow", "  now", #"  """"#, #"Text("Open Flow")"#), ["  Quit Flow", "Open Flow"])
+        suite.expectEqual(
+            found(#"let a = """"#, "  one", #"  """ + """"#, "  Quit Flow", #"  """"#, #"Text("Open Flow")"#),
+            ["  Quit Flow", "Open Flow"])
+        suite.expectEqual(found(#"let a = 1 // not a """ block"#, #"Text("Open Flow")"#, "let flow = Flow.self"), ["Open Flow"])
+        suite.expectEqual(found(#"let a = """"#, #"  say "Flow" aloud // not a comment"#, #"  """"#).count, 1)
+        // Escapes, raw strings, and strings inside strings.
+        suite.expectEqual(found(#"Text("say \"hi\" to Flow")"#).count, 1)
+        suite.expectEqual(found(##"let a = #"Flow\"#"##), ["Flow\\"])
+        suite.expectEqual(found(##"let a = #"a "quoted" Flow"#"##).count, 1)
+        suite.expectEqual(found(#"Text("a \(b ? "Quit Flow" : "c") d")"#), ["Quit Flow"])
+        suite.expectEqual(found(#"Text("\(flow.map { Flow($0) }) ok")"#), [])
+        suite.expectEqual(found(#"let a = "Quit Flow"#, "let b = 1"), ["Quit Flow"])  // never closed
+        // Comments hold no strings, and excuse none.
+        suite.expectEqual(found(#"let a = 1 // "Quit Flow""#, #"/* "Quit Flow" "#, #""Flow" */ let b = 2"#), [])
+        suite.expectEqual(found(#"Text("Flow") // like .appendingPathComponent("Flow""#), ["Flow"])
+        suite.expectEqual(found(#"Text("https://example.com/Flow")"#).count, 1)
+    }
+    await suite.test("the type scanner catches every way round Theme") {
+        func count(_ source: String) -> Int { typeRuleViolations(in: source).count }
+        suite.expectEqual(count("Text(a).font(Theme.ui(13).weight(.semibold))"), 1)
+        suite.expectEqual(count("Text(a).bold(isOn)"), 1)
+        suite.expectEqual(count("Text(a).fontDesign(.serif)"), 1)
+        suite.expectEqual(count("view.environment(\\.font, .title)"), 1)
+        suite.expectEqual(count("Text(a).font(\n    .title\n)"), 1)
+        suite.expectEqual(count("Text(a).font(\n    Theme.ui(13)\n)"), 0)
+    }
     await suite.test("no string in the app still says Flow") {
         let found = swiftFiles(kit).flatMap { url in oldNameViolations(in: read(url)).map { "\(url.lastPathComponent): \($0)" } }
         suite.expectEqual(found, [])
@@ -88,19 +118,18 @@ import Foundation
 
 // MARK: - Scanners
 
-/// Text inside string literals that still spells the old name. Skips lines that
-/// start with `//`. A literal is the text between double quotes on one line, or
-/// any line inside a `"""` block.
+/// Text inside string literals that still spells the old name. Comments don't
+/// count. A `"""` block is reported line by line.
 ///
 /// Matched with its capital F, so the bundle ID never counts. Three things may
-/// stay: exactly "Flow" on a line that names the data folder with
-/// `.appendingPathComponent("Flow"`, exactly "FlowDashboard3" (the window's
-/// saved-size name), and "Wispr Flow", another product. "Flow" on its own
-/// anywhere else is reported.
+/// stay: exactly "Flow" where it names the data folder, straight after
+/// `.appendingPathComponent(`, exactly "FlowDashboard3" (the window's saved-size
+/// name), and "Wispr Flow", another product. "Flow" on its own anywhere else is
+/// reported.
 func oldNameViolations(in source: String) -> [String] {
     stringLiterals(in: source).filter { literal in
         switch literal.text {
-        case "Flow": return !literal.line.contains(".appendingPathComponent(\"Flow\"")
+        case "Flow": return !literal.before.hasSuffix(".appendingPathComponent(")
         case "FlowDashboard3": return false
         default: return literal.text.replacingOccurrences(of: "Wispr Flow", with: "").contains("Flow")
         }
@@ -114,8 +143,11 @@ func oldNameViolations(in source: String) -> [String] {
 func typeRuleViolations(in source: String) -> [String] {
     let patterns = [
         #"\.font\((?!\s*Theme\.(ui|symbol)\()"#,
-        #"\.bold\(\)"#,
+        #"\.bold\("#,
         #"\.fontWeight\("#,
+        #"\.weight\("#,
+        #"\.fontDesign\("#,
+        #"\\\.font\b"#,
         #"weight:\s*\.(semibold|bold|heavy|black)\b"#,
     ]
     return patterns.flatMap { pattern in
@@ -129,56 +161,80 @@ func typeRuleViolations(in source: String) -> [String] {
     }
 }
 
-/// Each literal with the whole line it is on.
-private func stringLiterals(in source: String) -> [(text: String, line: String)] {
-    var found: [(text: String, line: String)] = []
-    var inBlock = false
-    for line in source.components(separatedBy: .newlines) {
-        if !inBlock, line.trimmingCharacters(in: .whitespaces).hasPrefix("//") { continue }
-        guard let quotes = line.range(of: "\"\"\"") else {
-            found += (inBlock ? [line] : literals(onLine: line)).map { ($0, line) }
-            continue
-        }
-        // Only the code side of the quotes can hold a one-line literal.
-        let code = String(inBlock ? line[quotes.upperBound...] : line[..<quotes.lowerBound])
-        found += literals(onLine: code).map { ($0, line) }
-        inBlock.toggle()
-    }
-    return found
+/// A string literal that has been opened and not yet closed.
+private struct OpenLiteral {
+    /// What closes it: one quote or three, and a raw string's `#`s.
+    let close: String
+    /// What an escape starts with: a backslash, and a raw string's `#`s.
+    let escape: String
+    /// The code before it on its line.
+    let before: String
+    var text = ""
+    /// The open brackets of an interpolation, or 0 while reading text.
+    var depth = 0
+    var isBlock: Bool { close.hasPrefix("\"\"\"") }
 }
 
-/// The one-line literals in a line of code, including any inside another's
-/// `\(…)`. What an interpolation holds is code, so the outer literal shows it
-/// only as `\(…)`.
-private func literals(onLine line: String) -> [String] {
-    var found: [String] = []
-    /// The literals not yet closed, outermost first. `depth` counts the open
-    /// brackets of an interpolation, and is 0 while reading text.
-    var open: [(text: String, depth: Int)] = []
-    var characters = line.makeIterator()
-    var previous: Character?
-    while let character = characters.next() {
-        defer { previous = character }
-        if let last = open.indices.last, open[last].depth == 0 {
-            switch character {
-            case "\\":
-                let escaped = characters.next()
-                if escaped == "(" {
+/// Each literal with the code before it on its line, including any literal
+/// inside another's `\(…)`. What an interpolation holds is code, so the outer
+/// literal shows it only as `\(…)`. A block gives each of its lines.
+///
+/// A string still open at the end of its line is returned as it stands, so one
+/// that was misread is still looked at, and costs no more than its own line.
+private func stringLiterals(in source: String) -> [(text: String, before: String)] {
+    var found: [(text: String, before: String)] = []
+    var open: [OpenLiteral] = []  // outermost first
+    var commentDepth = 0
+    for line in source.components(separatedBy: .newlines) {
+        var code = ""
+        var rest = Substring(line)
+        func take(_ prefix: String) -> Bool {
+            guard rest.hasPrefix(prefix) else { return false }
+            rest = rest.dropFirst(prefix.count)
+            return true
+        }
+        while !rest.isEmpty {
+            if commentDepth > 0 {
+                if take("*/") { commentDepth -= 1 } else if take("/*") { commentDepth += 1 } else { rest.removeFirst() }
+            } else if let last = open.indices.last, open[last].depth == 0 {
+                if take(open[last].close) {
+                    let literal = open.removeLast()
+                    found.append((literal.text, literal.before))
+                } else if take(open[last].escape + "(") {
                     open[last].text += "\\(…)"
                     open[last].depth = 1
-                } else if let escaped {
-                    open[last].text += "\\\(escaped)"
+                } else if take(open[last].escape) {
+                    open[last].text += "\\" + String(rest.prefix(1))
+                    rest = rest.dropFirst()
+                } else {
+                    open[last].text.append(rest.removeFirst())
                 }
-            case "\"": found.append(open.removeLast().text)
-            default: open[last].text.append(character)
+            } else if take("//") {
+                rest = ""
+            } else if take("/*") {
+                commentDepth = 1
+            } else if let start = rest.prefixMatch(of: /(#*)("""|")/) {
+                let hashes = String(start.1)
+                open.append(OpenLiteral(close: start.2 + hashes, escape: "\\" + hashes, before: code))
+                code += start.0
+                rest = rest[start.range.upperBound...]
+            } else {
+                let character = rest.removeFirst()
+                code.append(character)
+                if let last = open.indices.last {
+                    if character == "(" { open[last].depth += 1 }
+                    if character == ")" { open[last].depth -= 1 }
+                }
             }
-        } else if character == "\"" {
-            open.append(("", 0))
-        } else if let last = open.indices.last {
-            if character == "(" { open[last].depth += 1 }
-            if character == ")" { open[last].depth -= 1 }
-        } else if character == "/", previous == "/" {
-            break  // the rest is a comment
+        }
+        // Only a block goes on to the next line.
+        while let last = open.last, !last.isBlock {
+            found.append((last.text, last.before))
+            open.removeLast()
+        }
+        if let last = open.indices.last, open[last].depth == 0 {
+            found.append((open[last].text, ""))
+            open[last].text = ""
         }
     }
     return found

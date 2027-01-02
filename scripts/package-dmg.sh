@@ -47,7 +47,7 @@ Dictate
 1. If Flow is in your Applications folder, quit it from its menu bar icon, then move it to the Trash.
 
 2. Drag Dictate.app onto the Applications folder.
-   Keep it there — macOS ties permissions to the app's location.
+   Keep it there — that is where updates are installed.
 
 3. Open it. It will ask for three permissions:
      Accessibility     — pastes text into whatever app you're using

@@ -236,9 +236,10 @@ fi
 
 # --- Install ----------------------------------------------------------------
 
-# /Applications must be the destination, not ~/Downloads: macOS keys the
-# Accessibility and Input Monitoring grants to the app's path, so a copy that
-# moves later silently loses its permissions.
+# /Applications must be the destination, not ~/Downloads: it is where the next
+# install looks for the copy to replace. Permissions do not depend on it. macOS
+# keys those grants to the bundle ID and the signature, and they survived the
+# move to Dictate.app in 0.4.0.
 say "Installing $NAME to $APP"
 [[ -d "$APP_DIR" ]] || fail "There is no folder at $APP_DIR."
 

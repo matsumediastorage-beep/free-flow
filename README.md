@@ -37,8 +37,9 @@ script creates a self-signed identity once so grants survive rebuilds.
 ./scripts/build-app.sh release --install
 ```
 
-Installs to `/Applications/Dictate.app`. Keep it there — macOS also keys
-permissions to the app's path.
+Installs to `/Applications/Dictate.app`. Keep it there — it is where the next
+install looks for the copy to replace. Permissions follow the app's bundle ID
+and signature, not where it sits.
 
 Dictate used to be called Flow: installing it replaces the old app, and your history, words and settings carry over.
 

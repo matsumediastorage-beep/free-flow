@@ -7,9 +7,10 @@
 #   ./scripts/build-app.sh release  release build
 #   ./scripts/build-app.sh release --install   also copy to /Applications
 #
-# TCC note: macOS ties Accessibility/Mic grants to the code signature AND the
-# path on disk. Run ./scripts/make-signing-cert.sh once so rebuilds keep their
-# permissions, and always run the app from the same path.
+# TCC note: macOS ties Accessibility/Mic grants to the bundle ID and the code
+# signature, not to the app's name or its path on disk (they survived the move
+# to Dictate.app in 0.4.0). Run ./scripts/make-signing-cert.sh once so rebuilds
+# keep their permissions.
 
 set -euo pipefail
 

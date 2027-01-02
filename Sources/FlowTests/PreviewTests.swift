@@ -52,6 +52,18 @@ func registerPreviewTests(_ suite: TestSuite) async {
         }
     }
 
+    await suite.test("a shadow falls on the side it is asked to") {
+        let box = Color(white: 0.9).frame(width: 60, height: 30)
+            .shadow(color: .black, radius: 4, y: 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white)
+        // The box covers y 35 to 65.
+        let rep = ViewRenderer.bitmap(box, size: CGSize(width: 120, height: 100))
+        let above = ViewRenderer.hex(rep, x: 60, y: 30) & 0xFF
+        let below = ViewRenderer.hex(rep, x: 60, y: 70) & 0xFF
+        suite.expect(below + 60 < above, "\(below) below the box, \(above) above it")
+    }
+
     await suite.test("a view that does not force dark draws differently in a Light process") {
         let size = CGSize(width: 200, height: 40)
         let field = TextField("", text: .constant("word"))

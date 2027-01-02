@@ -40,8 +40,23 @@ enum ViewRenderer {
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         rep.size = size
+        if let layer = host.layer { turnShadowsOver(in: layer) }
         host.cacheDisplay(in: host.bounds, to: rep)
         return rep
+    }
+
+    /// A shadow's offset ignores the flip that puts a view's origin at its
+    /// top-left when layers are drawn into a picture, though not on screen, so
+    /// a shadow meant to fall below would be drawn above. The window is thrown
+    /// away afterwards, so nothing is put back.
+    private static func turnShadowsOver(in layer: CALayer) {
+        if layer.shadowOpacity > 0, layer.contentsAreFlipped() {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.shadowOffset.height.negate()
+            CATransaction.commit()
+        }
+        for sublayer in layer.sublayers ?? [] { turnShadowsOver(in: sublayer) }
     }
 
     /// The colour at a point, counted from the top-left, as 0xRRGGBB. This is

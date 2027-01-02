@@ -30,24 +30,48 @@ func registerPillTests(_ suite: TestSuite) async {
     }
 
     await suite.test("the pill has room for both lines of a two-line message, and is no wider for it") {
-        let size = fittingSize(.failed(DictationController.copiedOnlyMessage))
+        let size = pillFittingSize(.failed(DictationController.copiedOnlyMessage))
         let font = Theme.uiNSFont(13, weight: .medium)
         let twoLines = 2 * (font.ascender - font.descender + font.leading)
         let room = PillView.shadowRoom.top + 10 + twoLines + 10 + PillView.shadowRoom.bottom
         suite.expect(size.height >= room, "\(size.height) tall, and two lines need \(room)")
-        suite.expectEqual(size.width, 436)
+        // The warning symbol is under 20 wide. Its exact width, like the text's,
+        // is macOS's to decide, and this has to pass on other versions too.
+        let limit = pillFittingSize(.idle).width + 20 + 10 + 300
+        suite.expect(size.width <= limit, "\(size.width) wide, and the limit is \(limit)")
     }
 
-    await suite.test("one-line states keep their size") {
-        let sizes: [(DictationState, CGFloat)] = [
-            (.idle, 110), (.listening, 219), (.transcribing, 303), (.preparing(.loading(0.4)), 450),
-            (.finished("Sent the notes to Kenji."), 274),
-            (.finished(String(repeating: "word ", count: 40)), 456),
-            (.failed("Transcription failed."), 254),
-        ]
-        for (state, width) in sizes {
-            suite.expectEqual(fittingSize(state), NSSize(width: width, height: 124), "\(state)")
+    await suite.test("one-line states are one line tall and as wide as what they show") {
+        // Worked out from the text as this Mac measures it, not written down:
+        // the font and the symbols differ a little between versions of macOS.
+        func text(_ string: String) -> CGFloat {
+            (string as NSString).size(
+                withAttributes: [.font: Theme.uiNSFont(13, weight: .medium)]).width
         }
+        let clear = PillView.shadowRoom.leading + 14 + 16 + PillView.shadowRoom.trailing
+        let gap: CGFloat = 10, orb: CGFloat = 24, bars: CGFloat = 75, symbol: CGFloat = 16
+        let long = String(repeating: "word ", count: 40)
+        let widths: [(DictationState, CGFloat)] = [
+            (.idle, clear),
+            (.listening, clear + orb + gap + bars),
+            (.transcribing, clear + orb + gap + bars + gap + text("Transcribing")),
+            (.preparing(.loading(0.4)),
+                clear + orb + gap + 90 + gap + text("Downloading speech model · 40%")),
+            (.finished("Sent the notes to Kenji."),
+                clear + symbol + gap + text("Sent the notes to Kenji.")),
+            (.finished(long), clear + symbol + gap + 320),  // cut at its limit
+            (.failed("Transcription failed."),
+                clear + symbol + gap + text("Transcription failed.")),
+        ]
+        for (state, width) in widths {
+            let size = pillFittingSize(state)
+            suite.expectEqual(size.height, 124, "\(state)")
+            suite.expect(
+                abs(size.width - width) <= 5, "\(state) is \(size.width) wide, not about \(width)")
+        }
+        suite.expectEqual(
+            pillFittingSize(.finished(long + long)), pillFittingSize(.finished(long)),
+            "no wider for more text")
     }
 
     await suite.test("the panel refits when a two-line message comes and goes, and grows upward") {
@@ -79,7 +103,7 @@ func registerPillTests(_ suite: TestSuite) async {
 
 /// The size `OverlayPanel` gives its content in this state.
 @MainActor
-private func fittingSize(_ state: DictationState) -> NSSize {
+func pillFittingSize(_ state: DictationState) -> NSSize {
     let panel = OverlayPanel {
         PillView(
             state: state, level: 0.5, handsFree: false, reduceTransparency: true, reduceMotion: true)

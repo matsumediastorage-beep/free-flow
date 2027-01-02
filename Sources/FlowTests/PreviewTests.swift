@@ -340,8 +340,14 @@ func registerPreviewTests(_ suite: TestSuite) async {
         let edge = (0..<Int(snapshot.size.width)).filter {
             ViewRenderer.isClose(ViewRenderer.hex(rep, x: $0, y: y), Palette.pillBorder)
         }
-        suite.expectEqual(edge.first, 283)
-        suite.expectEqual(edge.last, 476)  // 194 wide, centred in 760
+        guard let first = edge.first, let last = edge.last else {
+            suite.expect(false, "no edge drawn")
+            return
+        }
+        let live = pillFittingSize(.finished("Sent the notes to Kenji.")).width - room.leading - room.trailing
+        suite.expect(
+            abs(CGFloat(last - first + 1) - live) <= 2, "\(last - first + 1) wide, and the live pill is \(live)")
+        suite.expect(abs(first + last + 1 - Int(snapshot.size.width)) <= 2, "centred: \(first) to \(last)")
     }
 
     await suite.test("the pill draws in every state") {

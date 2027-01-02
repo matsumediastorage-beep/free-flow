@@ -162,9 +162,9 @@ struct PillView: View {
                 .transition(.opacity)
 
         case .failed(let text):
-            message(text)
-                .lineLimit(2)
-                .frame(maxWidth: 300, alignment: .leading)
+            WrappingWidth(limit: 300) {
+                message(text).lineLimit(2)
+            }
 
         case .preparing(.loading(let fraction)):
             ProgressView(value: fraction)
@@ -192,6 +192,29 @@ struct PillView: View {
         message(text)
             .fixedSize()
             .transition(.opacity)
+    }
+}
+
+/// As wide as its text on one line, up to `limit`, and as tall as the text is
+/// at that width.
+///
+/// The floating panel asks the pill for its ideal size. Under a plain
+/// `frame(maxWidth:)` that is one line tall however long the text, so a second
+/// line would have no room.
+private struct WrappingWidth: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let text = subviews.first else { return .zero }
+        let width = min(text.sizeThatFits(.unspecified).width, limit)
+        let height = text.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 

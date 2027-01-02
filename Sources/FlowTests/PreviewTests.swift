@@ -361,6 +361,28 @@ func registerPreviewTests(_ suite: TestSuite) async {
             ])
     }
 
+    await suite.test("Settings stops asking for a key once one is typed") {
+        // The note's symbol is the only thing drawn in the warning colour.
+        @MainActor func asksForKey(_ typed: String) -> Bool {
+            let content = SettingsContent(
+                settings: SampleData.settings(.claude),
+                status: SettingsStatus(
+                    cleanup: nil, onDeviceUnavailableReason: nil, launchAtLogin: true),
+                apiKey: .constant(typed), testResult: nil, isTesting: false, onSaveKey: {},
+                onTestCleanup: {}, onOpenAppleIntelligence: {}, onSetLaunchAtLogin: { _ in },
+                onClearHistory: {}, onSettingsChanged: {})
+            let rep = ViewRenderer.bitmap(
+                content.environment(\.colorScheme, .dark).background(Theme.windowBase),
+                size: CGSize(width: 800, height: 700))
+            return (0..<700).contains { y in
+                (48..<68).contains { ViewRenderer.isClose(ViewRenderer.hex(rep, x: $0, y: y), Palette.warning, tolerance: 12) }
+            }
+        }
+        suite.expect(asksForKey(""), "no key")
+        suite.expect(asksForKey("  \n"), "only spaces, which is what gets trimmed before saving")
+        suite.expect(!asksForKey("made-up"), "a key is in the box")
+    }
+
     await suite.test("the setup sheet draws, and stays dark in a Light process") { expectSnapshots(suite, ["setup"]) }
 
     await suite.test("the setup sheet keeps the screens' padding, 36 at the top and 48 at the sides") {

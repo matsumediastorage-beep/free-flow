@@ -16,13 +16,9 @@ struct SettingsView: View {
     @State private var isTesting = false
 
     var body: some View {
-        // Handing down `$apiKey` alone would not redraw this view as a key is
-        // typed, and `hasAPIKey` would go stale.
-        let _ = apiKey
         SettingsContent(
             settings: settings,
             status: SettingsStatus(
-                hasAPIKey: KeychainStore.hasAPIKey,
                 cleanup: cleanupStatus,
                 onDeviceUnavailableReason: AppleFormatter.unavailableReason,
                 launchAtLogin: launchAtLogin),

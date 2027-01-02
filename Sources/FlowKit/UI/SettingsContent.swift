@@ -2,7 +2,6 @@ import SwiftUI
 
 /// What the Settings screen shows that isn't itself a setting.
 struct SettingsStatus {
-    var hasAPIKey: Bool
     /// The last cleanup's result, or nil when there hasn't been one.
     var cleanup: CleanupStatus?
     /// Nil when Apple's model can be used.
@@ -189,7 +188,8 @@ struct SettingsContent: View {
                 .frame(minWidth: 200, maxWidth: 320)
                 .onChange(of: apiKey) { _, _ in onSaveKey() }
         }
-        if !status.hasAPIKey {
+        // What is in the box, which is saved as it is typed.
+        if apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Callout(
                 symbol: "key", tone: .warning, title: "No key yet.",
                 detail:

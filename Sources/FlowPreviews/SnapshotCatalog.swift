@@ -132,8 +132,7 @@ enum SnapshotCatalog {
         var sidebar = SampleData.sidebar()
         sidebar.logo = icon
         let status = SettingsStatus(
-            hasAPIKey: false, cleanup: cleanup, onDeviceUnavailableReason: unavailableReason,
-            launchAtLogin: true)
+            cleanup: cleanup, onDeviceUnavailableReason: unavailableReason, launchAtLogin: true)
         return Snapshot(
             name: name, size: size,
             view: AnyView(

@@ -124,6 +124,55 @@ func registerPreviewTests(_ suite: TestSuite) async {
         suite.expect(ViewRenderer.isClose(pixel(SecondaryButtonStyle(), x: 6), Palette.controlFill, tolerance: 1), "secondary fill")
     }
 
+    await suite.test("an empty text box draws its hint in the quiet grey") {
+        let brightest = brightestPixel(inBoxHolding: "")
+        suite.expect(
+            !ViewRenderer.isClose(brightest, Palette.controlBorder, tolerance: 40), "no hint drawn")
+        suite.expect(
+            isNoBrighter(brightest, than: Palette.textTertiary, allowance: 8),
+            "the hint draws as bright as #\(String(brightest, radix: 16))")
+    }
+
+    await suite.test("a text box draws what is typed in the main text colour") {
+        let brightest = brightestPixel(inBoxHolding: "Illustration")
+        suite.expect(
+            ViewRenderer.isClose(brightest, Palette.textPrimary, tolerance: 8),
+            "the text draws as bright as #\(String(brightest, radix: 16))")
+    }
+
+    await suite.test("a text box's hint makes way for text still being composed") {
+        // As a Japanese keyboard does it: on screen, but not in the binding yet.
+        let size = CGSize(width: 240, height: 30)
+        @MainActor func settle() { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+            backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: InputField("Illustration", text: .constant("")))
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        settle()
+        window.makeFirstResponder(textField(in: host))
+        guard let editor = window.firstResponder as? NSTextView else {
+            suite.expect(false, "the field did not take the focus")
+            return
+        }
+        @MainActor func brightestPastFirstLetter() -> UInt32 {
+            settle()
+            let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: rep)
+            return brightestPixel(rep, from: rep.pixelsWide / 6)
+        }
+        suite.expect(
+            !isNoBrighter(brightestPastFirstLetter(), than: Palette.controlBorder, allowance: 20),
+            "the hint shows while the focused box is empty")
+        editor.setMarkedText(
+            "か", selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        suite.expect(
+            isNoBrighter(brightestPastFirstLetter(), than: Palette.controlBorder, allowance: 20),
+            "the hint is still there behind the composed text")
+    }
+
     await suite.test("the shared pieces draw, and stay dark") { expectSnapshots(suite, ["components"]) }
 
     await suite.test("the window frame draws, and stays dark in a Light process") {
@@ -150,9 +199,54 @@ func registerPreviewTests(_ suite: TestSuite) async {
 
     await suite.test("History draws, and stays dark in a Light process") { expectSnapshots(suite, ["history", "history-no-results"]) }
 
+    await suite.test("Words draws, and stays dark in a Light process") { expectSnapshots(suite, ["words", "words-cleanup-off"]) }
+
     await suite.test("the sidebar leaves the version line out when there is no version") {
         suite.expectEqual(SampleData.sidebar().versionLine, "Version 0.4.0")
         suite.expectEqual(SidebarState(isReady: true, hotkeyName: "Left Shift", missing: [], version: "").versionLine, nil)
+    }
+}
+
+/// The brightest pixel of an `InputField` with this text in it. The box and its
+/// edge are both darker than any text, so this is the middle of a letter.
+@MainActor
+private func brightestPixel(inBoxHolding text: String) -> UInt32 {
+    let size = CGSize(width: 240, height: 30)
+    let box = InputField("Illustration", text: .constant(text))
+        .environment(\.colorScheme, .dark)
+        .background(Theme.windowBase)
+    return brightestPixel(ViewRenderer.bitmap(box, size: size))
+}
+
+/// The brightest pixel of a picture, leaving out the columns before `firstColumn`.
+@MainActor
+private func brightestPixel(_ rep: NSBitmapImageRep, from firstColumn: Int = 0) -> UInt32 {
+    guard let pixels = rep.bitmapData else { return 0 }
+    var brightest: UInt32 = 0
+    var most = -1
+    for y in 0..<rep.pixelsHigh {
+        for x in firstColumn..<rep.pixelsWide {
+            let pixel = pixels + y * rep.bytesPerRow + x * rep.samplesPerPixel
+            let sum = Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])
+            guard sum > most else { continue }
+            most = sum
+            brightest = UInt32(pixel[0]) << 16 | UInt32(pixel[1]) << 8 | UInt32(pixel[2])
+        }
+    }
+    return brightest
+}
+
+/// The editable text field AppKit put somewhere under this view.
+@MainActor
+private func textField(in view: NSView) -> NSTextField? {
+    if let field = view as? NSTextField, field.isEditable { return field }
+    return view.subviews.lazy.compactMap { textField(in: $0) }.first
+}
+
+/// Whether red, green and blue are each at most `allowance` above the limit's.
+private func isNoBrighter(_ colour: UInt32, than limit: UInt32, allowance: Int) -> Bool {
+    [16, 8, 0].allSatisfy { shift in
+        Int((colour >> shift) & 0xFF) <= Int((limit >> shift) & 0xFF) + allowance
     }
 }
 

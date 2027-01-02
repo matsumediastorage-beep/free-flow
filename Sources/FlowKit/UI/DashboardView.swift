@@ -166,7 +166,7 @@ struct DashboardView: View {
             HistoryListView(history: history, actions: actions)
                 .navigationTitle("History")
         case .dictionary:
-            DictionaryView(settings: settings)
+            WordsView(settings: settings, onOpenSettings: { selection = .settings })
                 .navigationTitle("Dictionary")
         case .settings:
             SettingsView(

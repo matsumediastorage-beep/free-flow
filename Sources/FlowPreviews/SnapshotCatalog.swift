@@ -37,6 +37,8 @@ enum SnapshotCatalog {
                 size: CGSize(width: 780, height: 560)),
             history("history", icon: icon),
             history("history-no-results", query: "zebra", icon: icon),
+            words("words", notice: nil, icon: icon),
+            words("words-cleanup-off", notice: WordsNotice.text(for: .off), icon: icon),
         ]
     }
 
@@ -78,6 +80,20 @@ enum SnapshotCatalog {
                 }
                 .environment(\.calendar, SampleData.calendar)
                 .environment(\.locale, SampleData.locale)))
+    }
+
+    /// Words in the whole window, with nothing typed in the add field.
+    private static func words(_ name: String, notice: String?, icon: NSImage?) -> Snapshot {
+        var sidebar = SampleData.sidebar()
+        sidebar.logo = icon
+        return Snapshot(
+            name: name, size: CGSize(width: 1120, height: 700),
+            view: AnyView(
+                WindowLayout(sidebar: sidebar, selection: .constant(.words), onFinishSetup: {}) {
+                    WordsContent(
+                        words: SampleData.words, draft: .constant(""), notice: notice, onAdd: {},
+                        onRemove: { _ in }, onOpenSettings: {})
+                }))
     }
 
     /// The sample dictations, with text that is hard to fit: far too much in

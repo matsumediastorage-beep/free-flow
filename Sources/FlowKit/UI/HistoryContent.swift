@@ -42,7 +42,7 @@ struct HistoryContent: View {
                     .font(Theme.ui(20, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
-                SearchField(query: $query)
+                InputField("Search dictations", text: $query, symbol: "magnifyingglass")
             }
             .padding(.top, 36)
             .padding(.horizontal, Self.sidePadding)
@@ -102,40 +102,6 @@ struct HistoryContent: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal, Self.sidePadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-// MARK: - Search
-
-private struct SearchField: View {
-    @Binding var query: String
-
-    @FocusState private var isFocused: Bool
-
-    private let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(Theme.symbol(13))
-                .foregroundStyle(Theme.textTertiary)
-                .accessibilityHidden(true)
-            TextField(
-                "Search dictations", text: $query,
-                prompt: Text("Search dictations").foregroundStyle(Theme.textTertiary)
-            )
-            .textFieldStyle(.plain)
-            .font(Theme.ui(13))
-            .foregroundStyle(Theme.textPrimary)
-            .focused($isFocused)
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(Theme.controlFill, in: shape)
-        .overlay { shape.strokeBorder(Theme.controlBorder, lineWidth: 1) }
-        // The whole box is the field, not only its line of text.
-        .contentShape(shape)
-        .onTapGesture { isFocused = true }
     }
 }
 

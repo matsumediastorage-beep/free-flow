@@ -141,6 +141,81 @@ struct IconButton: View {
     }
 }
 
+// MARK: - Text box
+
+/// A one-line text box, with a symbol in front if it is given one.
+struct InputField: View {
+    private let prompt: String
+    @Binding private var text: String
+    private let symbol: String?
+    private let onSubmit: () -> Void
+
+    @FocusState private var isFocused: Bool
+    /// True while an input method (Japanese, for one) is showing text in the
+    /// field that isn't in `text` yet.
+    @State private var isComposing = false
+
+    /// `onSubmit` runs when Return is pressed.
+    init(
+        _ prompt: String, text: Binding<String>, symbol: String? = nil,
+        onSubmit: @escaping () -> Void = {}
+    ) {
+        self.prompt = prompt
+        self._text = text
+        self.symbol = symbol
+        self.onSubmit = onSubmit
+    }
+
+    private let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(Theme.symbol(13))
+                    .foregroundStyle(Theme.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            TextField("", text: $text)
+                .textFieldStyle(.plain)
+                .font(Theme.ui(13))
+                .foregroundStyle(Theme.textPrimary)
+                .focused($isFocused)
+                .onSubmit(onSubmit)
+                .accessibilityLabel(prompt)
+                .background(alignment: .leading) { hint }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(Theme.controlFill, in: shape)
+        .overlay { shape.strokeBorder(Theme.controlBorder, lineWidth: 1) }
+        // The whole box is the field, not only its line of text.
+        .contentShape(shape)
+        .onTapGesture { isFocused = true }
+        // Composing text moves the cursor, which is the only sign of it.
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)
+        ) { notification in
+            guard isFocused, let editor = notification.object as? NSTextView else { return }
+            isComposing = editor.hasMarkedText()
+        }
+    }
+
+    /// Drawn here because a colour set on the field's own `prompt:` is ignored:
+    /// that hint comes out nearly as bright as typed text.
+    @ViewBuilder
+    private var hint: some View {
+        if text.isEmpty, !isComposing {
+            Text(prompt)
+                .font(Theme.ui(13))
+                .foregroundStyle(Theme.textTertiary)
+                .lineLimit(1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 // MARK: - Small marks
 
 /// A key's name, drawn as a key.

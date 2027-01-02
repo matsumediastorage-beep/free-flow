@@ -450,7 +450,8 @@ struct DiffText: View {
                 result += part
             case .removed(let word):
                 var part = AttributedString(word)
-                part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = Color.secondary
+                part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] =
+                    Theme.textTertiary
                 part[AttributeScopes.SwiftUIAttributes.StrikethroughStyleAttribute.self] =
                     Text.LineStyle(pattern: .solid)
                 result += part

@@ -230,6 +230,20 @@ func registerPreviewTests(_ suite: TestSuite) async {
             "the hint is still there behind the composed text")
     }
 
+    await suite.test("struck-out words draw in the palette's quiet grey") {
+        // Large enough that the middle of a letter is the colour itself.
+        let words = DiffText(raw: "HHH", final: "")
+            .font(Theme.ui(60, weight: .medium))
+            .environment(\.colorScheme, .dark)
+            .frame(width: 240, height: 100)
+            .background(Theme.windowBase)
+        let brightest = brightestPixel(
+            ViewRenderer.bitmap(words, size: CGSize(width: 240, height: 100)))
+        suite.expect(
+            ViewRenderer.isClose(brightest, Palette.textTertiary),
+            "struck-out words draw as #\(String(brightest, radix: 16))")
+    }
+
     await suite.test("stacked callouts' titles line up, whatever their symbols") {
         let symbols = [
             "info.circle", "exclamationmark.triangle", "checkmark.seal", "checkmark.circle", "key",

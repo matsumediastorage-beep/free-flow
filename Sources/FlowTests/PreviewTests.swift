@@ -284,6 +284,25 @@ func registerPreviewTests(_ suite: TestSuite) async {
             ])
     }
 
+    await suite.test("the setup sheet draws, and stays dark in a Light process") { expectSnapshots(suite, ["setup"]) }
+
+    await suite.test("a picture of the pill is as wide as the live pill") {
+        guard let snapshot = SnapshotCatalog.all(icon: nil).first(where: { $0.name == "pill-finished" })
+        else {
+            suite.expect(false, "no snapshot named pill-finished")
+            return
+        }
+        let rep = ViewRenderer.bitmap(snapshot.view, size: snapshot.size)
+        // Halfway down the capsule, whose shadow reaches further below than above.
+        let room = PillView.shadowRoom
+        let y = Int((snapshot.size.height + room.top - room.bottom) / 2)
+        let edge = (0..<Int(snapshot.size.width)).filter {
+            ViewRenderer.isClose(ViewRenderer.hex(rep, x: $0, y: y), Palette.pillBorder)
+        }
+        suite.expectEqual(edge.first, 283)
+        suite.expectEqual(edge.last, 476)  // 194 wide, centred in 760
+    }
+
     await suite.test("the pill draws in every state") {
         expectSnapshots(
             suite,

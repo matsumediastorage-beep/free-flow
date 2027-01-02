@@ -26,6 +26,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var readySeconds: Double = 0
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        // With or without a Dock icon: the window's shortcuts come from here.
+        NSApp.mainMenu = MainMenu.build(appName: AppInfo.name)
         applyActivationPolicy()
 
         dictation = DictationController(

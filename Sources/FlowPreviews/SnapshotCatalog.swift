@@ -49,6 +49,12 @@ enum SnapshotCatalog {
             settings(
                 "settings-min", .onDevice, cleanup: SampleData.cleanupStatus, icon: icon,
                 size: CGSize(width: 780, height: 560)),
+            Snapshot(
+                name: "setup", size: CGSize(width: 500, height: 470),
+                view: AnyView(
+                    SetupContent(
+                        missing: Permission.allCases, logo: icon, onOpen: { _ in },
+                        onCheckAgain: {}, onDone: {}))),
             pill("pill-listening", .listening, level: 0.6),
             pill("pill-hands-free", .listening, level: 0.6, handsFree: true),
             pill("pill-starting", .starting),
@@ -143,7 +149,8 @@ enum SnapshotCatalog {
     }
 
     /// The pill over a mid-grey, wide enough for the longest message and its
-    /// shadow. The glass behind it does not show in a picture.
+    /// shadow, at the size it would like to be, which is the size the floating
+    /// panel gives it. The glass behind it does not show in a picture.
     private static func pill(
         _ name: String, _ state: DictationState, level: Float = 0, handsFree: Bool = false,
         reduceTransparency: Bool = false
@@ -155,6 +162,7 @@ enum SnapshotCatalog {
                     state: state, level: level, handsFree: handsFree,
                     reduceTransparency: reduceTransparency, reduceMotion: true
                 )
+                .fixedSize()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(white: 0.33))))
     }

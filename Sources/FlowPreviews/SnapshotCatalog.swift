@@ -49,6 +49,17 @@ enum SnapshotCatalog {
             settings(
                 "settings-min", .onDevice, cleanup: SampleData.cleanupStatus, icon: icon,
                 size: CGSize(width: 780, height: 560)),
+            pill("pill-listening", .listening, level: 0.6),
+            pill("pill-hands-free", .listening, level: 0.6, handsFree: true),
+            pill("pill-starting", .starting),
+            pill("pill-transcribing", .transcribing),
+            pill("pill-polishing", .polishing),
+            pill("pill-finished", .finished("Sent the notes to Kenji.")),
+            pill("pill-failed", .failed(DictationController.copiedOnlyMessage)),
+            pill("pill-loading", .preparing(.loading(0.4))),
+            pill("pill-warming", .preparing(.warming)),
+            pill(
+                "pill-reduce-transparency", .listening, level: 0.6, reduceTransparency: true),
         ]
     }
 
@@ -129,6 +140,23 @@ enum SnapshotCatalog {
                 }
                 .environment(\.calendar, SampleData.calendar)
                 .environment(\.locale, SampleData.locale)))
+    }
+
+    /// The pill over a mid-grey, wide enough for the longest message and its
+    /// shadow. The glass behind it does not show in a picture.
+    private static func pill(
+        _ name: String, _ state: DictationState, level: Float = 0, handsFree: Bool = false,
+        reduceTransparency: Bool = false
+    ) -> Snapshot {
+        Snapshot(
+            name: name, size: CGSize(width: 760, height: 170),
+            view: AnyView(
+                PillView(
+                    state: state, level: level, handsFree: handsFree,
+                    reduceTransparency: reduceTransparency, reduceMotion: true
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(white: 0.33))))
     }
 
     /// The sample dictations, with text that is hard to fit: far too much in

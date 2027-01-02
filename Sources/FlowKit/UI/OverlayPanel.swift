@@ -29,7 +29,8 @@ final class OverlayPanel: NSPanel {
 
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        // The pill draws its own, into the clear space `PillView` keeps around it.
+        hasShadow = false
         // Purely informational, so let clicks fall through to the app behind it.
         ignoresMouseEvents = true
         hidesOnDeactivate = false
@@ -55,13 +56,16 @@ final class OverlayPanel: NSPanel {
             ?? NSScreen.main
         guard let screen else { return }
 
-        let visible = screen.visibleFrame
-        let size = frame.size
-        let origin = NSPoint(
+        setFrameOrigin(Self.origin(in: screen.visibleFrame, size: frame.size))
+    }
+
+    /// Where the panel goes so that the pill itself, not its shadow room, is
+    /// centred and 72 above the bottom of `visible`.
+    static func origin(in visible: NSRect, size: NSSize) -> NSPoint {
+        NSPoint(
             x: visible.midX - size.width / 2,
-            y: visible.minY + 72
+            y: visible.minY + 72 - PillView.shadowRoom.bottom
         )
-        setFrameOrigin(origin)
     }
 
     /// Fades and lifts the panel into place.

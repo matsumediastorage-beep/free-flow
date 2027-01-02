@@ -36,6 +36,9 @@ await registerHistoryGroupingTests(suite)
 print("\nWords")
 await registerWordsTests(suite)
 
+print("\nPill")
+await registerPillTests(suite)
+
 if !skipRendering {
     print("\nPictures")
     await registerPreviewTests(suite)

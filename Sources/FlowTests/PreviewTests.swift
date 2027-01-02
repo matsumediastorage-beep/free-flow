@@ -272,6 +272,16 @@ func registerPreviewTests(_ suite: TestSuite) async {
             ])
     }
 
+    await suite.test("the pill draws in every state") {
+        expectSnapshots(
+            suite,
+            [
+                "pill-listening", "pill-hands-free", "pill-starting", "pill-transcribing",
+                "pill-polishing", "pill-finished", "pill-failed", "pill-loading", "pill-warming",
+                "pill-reduce-transparency",
+            ])
+    }
+
     await suite.test("the sidebar leaves the version line out when there is no version") {
         suite.expectEqual(SampleData.sidebar().versionLine, "Version 0.4.0")
         suite.expectEqual(SidebarState(isReady: true, hotkeyName: "Left Shift", missing: [], version: "").versionLine, nil)

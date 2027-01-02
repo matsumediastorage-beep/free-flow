@@ -247,6 +247,15 @@ func registerPreviewTests(_ suite: TestSuite) async {
         suite.expectEqual(Set(edges).count, 1, "left edges, in pixels: \(edges)")
     }
 
+    await suite.test("the catalog holds every picture the design lists") {
+        suite.expectEqual(SnapshotCatalog.all(icon: nil).map(\.name).sorted(), [
+            "components", "history", "history-no-results", "home", "home-empty", "home-long", "home-min",
+            "pill-failed", "pill-finished", "pill-hands-free", "pill-listening", "pill-loading", "pill-polishing",
+            "pill-reduce-transparency", "pill-starting", "pill-transcribing", "pill-warming",
+            "settings-claude-no-key", "settings-cleanup-off", "settings-min", "settings-on-device",
+            "settings-on-device-unavailable", "setup", "sidebar-finish-setup", "words", "words-cleanup-off"])
+    }
+
     await suite.test("the shared pieces draw, and stay dark") { expectSnapshots(suite, ["components"]) }
 
     await suite.test("the window frame draws, and stays dark in a Light process") {

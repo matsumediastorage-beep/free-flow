@@ -24,6 +24,9 @@ await registerTextInserterTests(suite)
 print("\nLook")
 await registerThemeTests(suite)
 
+print("\nHome")
+await registerHomeModelTests(suite)
+
 if !skipRendering {
     print("\nPictures")
     await registerPreviewTests(suite)

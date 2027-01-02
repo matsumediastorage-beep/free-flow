@@ -62,6 +62,8 @@ struct HistoryInsights {
     let wordsThisWeek: Int
     let dictationsThisWeek: Int
     let timeSaved: TimeInterval
+    /// Time saved over the same seven days as `wordsThisWeek`.
+    let timeSavedThisWeek: TimeInterval
     /// Words per minute of actual speaking, across everything.
     let speakingWPM: Int
     /// Consecutive days with at least one dictation, ending today or yesterday.
@@ -76,6 +78,7 @@ struct HistoryInsights {
         wordsThisWeek = week.reduce(0) { $0 + $1.wordCount }
         dictationsThisWeek = week.count
         timeSaved = entries.reduce(0) { $0 + $1.timeSaved }
+        timeSavedThisWeek = week.reduce(0) { $0 + $1.timeSaved }
         totalWords = entries.reduce(0) { $0 + $1.wordCount }
 
         let spoken = entries.reduce(0.0) { $0 + $1.audioDuration }
@@ -110,5 +113,18 @@ struct HistoryInsights {
         if seconds < 60 { return "\(Int(seconds))s" }
         if seconds < 3600 { return "\(Int(seconds / 60))m" }
         return String(format: "%.1fh", seconds / 3600)
+    }
+
+    /// The same cut-offs as `formatDuration`, in words: "38 minutes",
+    /// "1.5 hours". Always rounded down, and nil under a minute.
+    static func spokenDuration(_ seconds: TimeInterval) -> String? {
+        if seconds < 60 { return nil }
+        if seconds < 3600 {
+            let minutes = Int(seconds / 60)
+            return minutes == 1 ? "1 minute" : "\(minutes) minutes"
+        }
+        let tenths = Int(seconds) / 360
+        if tenths == 10 { return "1 hour" }
+        return tenths % 10 == 0 ? "\(tenths / 10) hours" : "\(tenths / 10).\(tenths % 10) hours"
     }
 }

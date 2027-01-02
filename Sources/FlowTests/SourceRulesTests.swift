@@ -9,7 +9,9 @@ import Foundation
 
     await suite.test("the scanners catch what they are for") {
         suite.expectEqual(oldNameViolations(in: "let a = \"Quit Flow\"\nlet b = \"Free Flow needs\"").count, 2)
-        suite.expectEqual(oldNameViolations(in: "// \"Flow\" is fine here\nlet c = \"Flow\"\nlet d = \"like Wispr Flow\"\nimport FlowKit").count, 0)
+        suite.expectEqual(oldNameViolations(in: "// \"Flow\" is fine here\nlet c = base.appendingPathComponent(\"Flow\", isDirectory: true)\nlet d = \"like Wispr Flow\"\nimport FlowKit").count, 0)
+        suite.expectEqual(oldNameViolations(in: "window.title = \"Flow\"").count, 1)
+        suite.expectEqual(oldNameViolations(in: "Text(\"Flow\")").count, 1)
         suite.expectEqual(typeRuleViolations(in: "Text(a).font(.title).bold()\nText(b).font(.system(size: 12, weight: .semibold))").count, 4)
         suite.expectEqual(typeRuleViolations(in: "Text(a).font(Theme.ui(13, weight: .medium))\nImage(systemName: s).font(Theme.symbol(15))").count, 0)
     }
@@ -47,14 +49,19 @@ import Foundation
 /// any line inside a `"""` block.
 ///
 /// Matched with its capital F, so the bundle ID never counts. Three things may
-/// stay: the data folder, the window's saved-size name, and another product
-/// whose name ends the same way.
+/// stay: exactly "Flow" on a line that names the data folder with
+/// `.appendingPathComponent("Flow"`, exactly "FlowDashboard3" (the window's
+/// saved-size name), and "Wispr Flow", another product. "Flow" on its own
+/// anywhere else is reported.
 func oldNameViolations(in source: String) -> [String] {
-    let allowed = ["Flow", "FlowDashboard3"]
-    return stringLiterals(in: source).filter { literal in
-        !allowed.contains(literal)
-            && literal.replacingOccurrences(of: "Wispr Flow", with: "").contains("Flow")
+    stringLiterals(in: source).filter { literal in
+        switch literal.text {
+        case "Flow": return !literal.line.contains(".appendingPathComponent(\"Flow\"")
+        case "FlowDashboard3": return false
+        default: return literal.text.replacingOccurrences(of: "Wispr Flow", with: "").contains("Flow")
+        }
     }
+    .map(\.text)
 }
 
 /// Every way of setting type that goes around `Theme`: another font, or a
@@ -78,17 +85,19 @@ func typeRuleViolations(in source: String) -> [String] {
     }
 }
 
-private func stringLiterals(in source: String) -> [String] {
-    var found: [String] = []
+/// Each literal with the whole line it is on.
+private func stringLiterals(in source: String) -> [(text: String, line: String)] {
+    var found: [(text: String, line: String)] = []
     var inBlock = false
     for line in source.components(separatedBy: .newlines) {
         if !inBlock, line.trimmingCharacters(in: .whitespaces).hasPrefix("//") { continue }
         guard let quotes = line.range(of: "\"\"\"") else {
-            found += inBlock ? [line] : literals(onLine: line)
+            found += (inBlock ? [line] : literals(onLine: line)).map { ($0, line) }
             continue
         }
         // Only the code side of the quotes can hold a one-line literal.
-        found += literals(onLine: String(inBlock ? line[quotes.upperBound...] : line[..<quotes.lowerBound]))
+        let code = String(inBlock ? line[quotes.upperBound...] : line[..<quotes.lowerBound])
+        found += literals(onLine: code).map { ($0, line) }
         inBlock.toggle()
     }
     return found

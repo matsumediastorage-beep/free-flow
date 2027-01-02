@@ -24,6 +24,11 @@ await registerTextInserterTests(suite)
 print("\nLook")
 await registerThemeTests(suite)
 
+if !skipRendering {
+    print("\nPictures")
+    await registerPreviewTests(suite)
+}
+
 if !CommandLine.arguments.contains("--skip-permissions") {
     print("\nPermissions")
     print("  (macOS may show a microphone prompt — that is the point of the first test)")
